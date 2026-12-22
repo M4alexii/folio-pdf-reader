@@ -1,0 +1,13 @@
+.gradle/
+.kotlin/
+build/
+local.properties
+.idea/
+*.iml
+*.apk
+# The signing key and its password: kept on this PC and in GitHub's secrets, never in the code.
+signing-local/
+signing/
+*.keystore
+e2e-*.log
+e2e-shots/

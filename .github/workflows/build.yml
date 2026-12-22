@@ -1,0 +1,137 @@
+name: Build Folio
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build APK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '9.6.0'
+          cache-disabled: true
+
+      # The signing key is kept in this repository's secrets, never in the code.
+      # Every build signs with the same key, so a new APK installs over the old one
+      # and the reading progress and bookmarks on the phone are kept.
+      - name: Signing key (from the repository's secrets)
+        env:
+          SIGNING_KEYSTORE_B64: ${{ secrets.SIGNING_KEYSTORE_B64 }}
+        run: |
+          if [ -z "$SIGNING_KEYSTORE_B64" ]; then
+            echo "::error::The SIGNING_KEYSTORE_B64 secret is missing, so the APK cannot be signed with Folio's key."
+            exit 1
+          fi
+          echo "$SIGNING_KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/folio.keystore"
+          echo "SIGNING_KEYSTORE_FILE=$RUNNER_TEMP/folio.keystore" >> "$GITHUB_ENV"
+
+      - name: Unit tests
+        run: gradle --no-daemon --stacktrace testDebugUnitTest
+
+      - name: Build APK
+        env:
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
+        run: gradle --no-daemon --stacktrace assembleDebug
+
+      - name: Publish Folio.apk
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk Folio.apk
+          # Refuse to publish an APK that was not signed with Folio's own key:
+          # with any other key it could not be installed over the previous version.
+          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          "$APKSIGNER" verify --print-certs Folio.apk | tee signer.txt
+          grep -q "CN=Folio" signer.txt
+          NOTES="Build #${GITHUB_RUN_NUMBER} (commit ${GITHUB_SHA::7}). Download Folio.apk on your phone and open it to install."
+          if gh release view latest >/dev/null 2>&1; then
+            gh release edit latest --title "Folio (latest build)" --notes "$NOTES"
+          else
+            gh release create latest --title "Folio (latest build)" --notes "$NOTES" --target "$GITHUB_SHA"
+          fi
+          gh release upload latest Folio.apk --clobber
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Folio-apk
+          path: Folio.apk
+
+  e2e:
+    name: Run the app on an emulator
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '9.6.0'
+          cache-disabled: true
+
+      - name: Build app and test APKs
+        run: gradle --no-daemon --stacktrace assembleDebug assembleDebugAndroidTest
+
+      - name: Allow the emulator to use hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      # Two separate runs with a force-stop in between, so the second one proves that the
+      # saved page and bookmark survive the app being closed completely.
+      - name: Read a book on the emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: default
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: |
+            adb install -r app/build/outputs/apk/debug/app-debug.apk
+            adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+            adb shell appops set --uid com.folio.reader MANAGE_EXTERNAL_STORAGE allow
+            adb shell am instrument -w -e class com.folio.reader.ReaderFlowTest#step1_readBookmarkAndDarkMode com.folio.reader.test/androidx.test.runner.AndroidJUnitRunner > e2e-step1.log 2>&1 || true
+            adb shell am force-stop com.folio.reader
+            adb shell am instrument -w -e class com.folio.reader.ReaderFlowTest#step2_resumesAfterRestart com.folio.reader.test/androidx.test.runner.AndroidJUnitRunner > e2e-step2.log 2>&1 || true
+            adb pull /sdcard/Download/folio-e2e e2e-shots || true
+            adb logcat -d > e2e-logcat.log || true
+            cat e2e-step1.log e2e-step2.log
+            grep -q "OK (1 test)" e2e-step1.log
+            grep -q "OK (1 test)" e2e-step2.log
+
+      - name: Keep screenshots and logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-results
+          path: |
+            e2e-*.log
+            e2e-shots/
+          if-no-files-found: ignore
