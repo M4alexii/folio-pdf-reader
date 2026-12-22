@@ -70,7 +70,10 @@ object DocumentPaths {
         val named = base.ifEmpty { "book" }
         val withExtension = if (named.endsWith(".pdf", ignoreCase = true)) named else "$named.pdf"
         if (withExtension.length <= MAX_FILE_NAME) return withExtension
-        return withExtension.dropLast(4).take(MAX_FILE_NAME - 4).trimEnd() + ".pdf"
+        var cut = withExtension.dropLast(4).take(MAX_FILE_NAME - 4)
+        // Never leave half of an emoji at the end of a name that had to be cut.
+        if (cut.isNotEmpty() && cut.last().isHighSurrogate()) cut = cut.dropLast(1)
+        return cut.trimEnd() + ".pdf"
     }
 
     private fun hasParentStep(path: String): Boolean = path.split('/').any { it == ".." }

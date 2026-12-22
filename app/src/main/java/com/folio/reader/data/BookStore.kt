@@ -104,6 +104,32 @@ class BookStore(private val storage: KeyValueStore) {
         storage.putStringSet(LIBRARY_KEY, paths.toSet())
     }
 
+    // ---- The last search of the phone ----
+
+    /** When the phone was last searched for PDFs, or 0 if never. */
+    fun lastScan(): Long = storage.getString(LAST_SCAN_KEY)?.toLongOrNull() ?: 0L
+
+    fun setLastScan(time: Long) {
+        storage.putString(LAST_SCAN_KEY, time.toString())
+    }
+
+    // ---- Authors read from the PDFs ----
+
+    /**
+     * The author remembered for this exact version of the file: a name, "" when the PDF has none,
+     * or null when it has not been looked up yet (or the file has changed since).
+     */
+    fun cachedAuthor(path: String, fileStamp: String): String? {
+        val value = storage.getString(AUTHOR_PREFIX + path) ?: return null
+        val cut = value.indexOf('\n')
+        if (cut < 0 || value.substring(0, cut) != fileStamp) return null
+        return value.substring(cut + 1)
+    }
+
+    fun setCachedAuthor(path: String, fileStamp: String, author: String?) {
+        storage.putString(AUTHOR_PREFIX + path, fileStamp + "\n" + (author ?: ""))
+    }
+
     // ---- Books the reader added by hand ----
 
     /** PDFs the reader picked themselves. They stay in the library whatever a scan finds. */
@@ -179,6 +205,8 @@ class BookStore(private val storage: KeyValueStore) {
         const val BOOK_PREFIX = "book:"
         const val DARK_KEY = "dark"
         const val LIBRARY_KEY = "library"
+        const val LAST_SCAN_KEY = "lastScan"
+        const val AUTHOR_PREFIX = "author:"
         const val MANUAL_KEY = "manual"
         const val COLLECTIONS_KEY = "collections"
         const val COLLECTION_PREFIX = "collection:"

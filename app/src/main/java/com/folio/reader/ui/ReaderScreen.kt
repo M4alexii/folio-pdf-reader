@@ -34,7 +34,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -53,6 +52,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -111,8 +111,8 @@ fun ReaderScreen(
         onDispose { session.close() }
     }
 
-    // The space around the page matches the paper: white in light mode, black in dark mode.
-    val paper = if (dark) Color.Black else Color.White
+    // The space around the page matches the page itself: warm paper by day, near-black at night.
+    val paper = if (dark) FolioColors.Night else FolioColors.Paper
     Box(modifier = Modifier.fillMaxSize().background(paper)) {
         val pages = session.pages
         when {
@@ -145,7 +145,7 @@ private fun ReaderError(dark: Boolean, onBack: () -> Unit) {
         Text(
             text = "Folio can't open this PDF.\nIt may be password-protected, damaged or deleted.",
             style = MaterialTheme.typography.bodyLarge,
-            color = if (dark) Color(0xFFE6E6E6) else Color(0xFF1B1B1B),
+            color = if (dark) FolioColors.NightInk else FolioColors.Ink,
             textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(24.dp))
@@ -180,6 +180,11 @@ private fun ReaderContent(
     val currentPage = pagerState.currentPage
     val shownPage = if (sliding) sliderValue.roundToInt().coerceIn(0, pageCount - 1) else currentPage
     val marked = currentPage in bookmarks
+
+    val barColor = if (dark) FolioColors.NightBar else FolioColors.Paper
+    val ink = if (dark) FolioColors.NightInk else FolioColors.Ink
+    val softInk = if (dark) FolioColors.NightInkSoft else FolioColors.InkSoft
+    val hairline = if (dark) FolioColors.NightBorder else FolioColors.CardBorder
 
     // Remember the page every time it changes.
     LaunchedEffect(pagerState, path) {
@@ -248,7 +253,6 @@ private fun ReaderContent(
                         val target = pagerState.currentPage + 1
                         if (target < pageCount) {
                             barsVisible = false
-                            // A tap jumps at once, so a quick second tap is never lost to a running animation.
                             scope.launch { pagerState.scrollToPage(target) }
                         }
                     },
@@ -263,7 +267,7 @@ private fun ReaderContent(
                     .padding(top = 3.dp, bottom = 6.dp)
                     .testTag("pageIndicator"),
                 style = MaterialTheme.typography.labelSmall,
-                color = if (dark) Color(0xFF8A8A8A) else Color(0xFF6B6B6B),
+                color = softInk,
                 textAlign = TextAlign.Center,
             )
         }
@@ -274,51 +278,51 @@ private fun ReaderContent(
             enter = fadeIn(),
             exit = fadeOut(),
         ) {
-            Surface(
-                color = MaterialTheme.colorScheme.surfaceVariant,
-                contentColor = MaterialTheme.colorScheme.onSurface,
-                shadowElevation = 4.dp,
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .statusBarsPadding()
-                        .height(56.dp)
-                        .padding(horizontal = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    IconButton(onClick = onBack) {
-                        Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = "Back")
-                    }
-                    Text(
-                        text = file.nameWithoutExtension,
-                        modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
-                        style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    IconButton(
-                        onClick = { bookmarks = store.toggleBookmark(path, pagerState.currentPage).bookmarks },
+            Surface(color = barColor, contentColor = ink) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .statusBarsPadding()
+                            .height(56.dp)
+                            .padding(horizontal = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(
-                            painter = painterResource(
-                                if (marked) R.drawable.ic_bookmark else R.drawable.ic_bookmark_border,
-                            ),
-                            contentDescription = if (marked) "Remove bookmark" else "Bookmark this page",
-                            tint = if (marked) MaterialTheme.colorScheme.secondary else LocalContentColor.current,
+                        IconButton(onClick = onBack) {
+                            Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = "Back")
+                        }
+                        Text(
+                            text = file.name,
+                            modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
+                        IconButton(
+                            onClick = { bookmarks = store.toggleBookmark(path, pagerState.currentPage).bookmarks },
+                        ) {
+                            Icon(
+                                painter = painterResource(
+                                    if (marked) R.drawable.ic_bookmark else R.drawable.ic_bookmark_border,
+                                ),
+                                contentDescription = if (marked) "Remove bookmark" else "Bookmark this page",
+                                tint = if (marked) MaterialTheme.colorScheme.primary else LocalContentColor.current,
+                            )
+                        }
+                        IconButton(onClick = { showBookmarks = true }) {
+                            Icon(painterResource(R.drawable.ic_list), contentDescription = "Bookmarks")
+                        }
+                        IconButton(onClick = onToggleDark) {
+                            Icon(
+                                painter = painterResource(
+                                    if (dark) R.drawable.ic_light_mode else R.drawable.ic_dark_mode,
+                                ),
+                                contentDescription = if (dark) "Light mode" else "Dark mode",
+                            )
+                        }
                     }
-                    IconButton(onClick = { showBookmarks = true }) {
-                        Icon(painterResource(R.drawable.ic_list), contentDescription = "Bookmarks")
-                    }
-                    IconButton(onClick = onToggleDark) {
-                        Icon(
-                            painter = painterResource(
-                                if (dark) R.drawable.ic_light_mode else R.drawable.ic_dark_mode,
-                            ),
-                            contentDescription = if (dark) "Light mode" else "Dark mode",
-                        )
-                    }
+                    Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(hairline))
                 }
             }
         }
@@ -329,38 +333,44 @@ private fun ReaderContent(
             enter = fadeIn(),
             exit = fadeOut(),
         ) {
-            Surface(
-                color = MaterialTheme.colorScheme.surfaceVariant,
-                contentColor = MaterialTheme.colorScheme.onSurface,
-                shadowElevation = 4.dp,
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .navigationBarsPadding()
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                ) {
-                    if (pageCount > 1) {
-                        Slider(
-                            value = sliderValue,
-                            onValueChange = {
-                                sliding = true
-                                sliderValue = it
-                            },
-                            onValueChangeFinished = {
-                                val target = sliderValue.roundToInt().coerceIn(0, pageCount - 1)
-                                sliding = false
-                                scope.launch { pagerState.scrollToPage(target) }
-                            },
-                            valueRange = 0f..(pageCount - 1).toFloat(),
+            Surface(color = barColor, contentColor = ink) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(hairline))
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .navigationBarsPadding()
+                            .padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 10.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        if (pageCount > 1) {
+                            PageSlider(
+                                value = sliderValue,
+                                valueRange = 0f..(pageCount - 1).toFloat(),
+                                onValueChange = {
+                                    sliding = true
+                                    sliderValue = it
+                                },
+                                onValueChangeFinished = {
+                                    val target = sliderValue.roundToInt().coerceIn(0, pageCount - 1)
+                                    sliding = false
+                                    scope.launch { pagerState.scrollToPage(target) }
+                                },
+                            )
+                        }
+                        Text(
+                            text = pageProgressLabel(shownPage, pageCount),
+                            style = MaterialTheme.typography.bodyMedium,
+                            textAlign = TextAlign.Center,
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = "Tap center for menu • Swipe to turn page",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = softInk,
+                            textAlign = TextAlign.Center,
                         )
                     }
-                    Text(
-                        text = pageProgressLabel(shownPage, pageCount),
-                        modifier = Modifier.fillMaxWidth(),
-                        style = MaterialTheme.typography.labelLarge,
-                        textAlign = TextAlign.Center,
-                    )
                 }
             }
         }

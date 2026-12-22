@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The open book beside the word "Folio". The colour here is replaced by the theme's gold. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="40dp"
+    android:height="35dp"
+    android:viewportWidth="32"
+    android:viewportHeight="28">
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFA8844E"
+        android:strokeWidth="2.2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M16,7 C13,4.5 8,3.5 3,4.5 V22.5 C8,21.5 13,22.5 16,25 C19,22.5 24,21.5 29,22.5 V4.5 C24,3.5 19,4.5 16,7 Z M16,7 V25" />
+</vector>

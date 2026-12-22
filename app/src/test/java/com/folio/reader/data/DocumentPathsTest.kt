@@ -11,6 +11,10 @@ class DocumentPathsTest {
     // Spelled out on purpose: these are the strings Android sends.
     private val externalStorage = "com.android.externalstorage.documents"
     private val downloadsProvider = "com.android.providers.downloads.documents"
+    private val mediaProvider = "com.android.providers.media.documents"
+
+    private fun mediaId(authority: String?, documentId: String?): Long? =
+        DocumentPaths.mediaStoreId(authority, documentId)
 
     private fun external(documentId: String?, primaryRoot: String = root): String? =
         DocumentPaths.pathFromDocumentId(externalStorage, documentId, primaryRoot)
@@ -85,9 +89,7 @@ class DocumentPathsTest {
 
     @Test
     fun anUnknownOrMissingAuthorityGivesNoPath() {
-        val media = "com.android.providers.media.documents"
-
-        assertNull(DocumentPaths.pathFromDocumentId(media, "primary:Download/a.pdf", root))
+        assertNull(DocumentPaths.pathFromDocumentId(mediaProvider, "primary:Download/a.pdf", root))
         assertNull(DocumentPaths.pathFromDocumentId(null, "primary:Download/a.pdf", root))
     }
 
@@ -144,5 +146,79 @@ class DocumentPathsTest {
     fun dropsLeadingDotsSoTheBookIsNotHidden() {
         assertEquals("hidden.pdf", safe(".hidden.pdf"))
         assertEquals("hidden.pdf", safe("...hidden"))
+    }
+
+    @Test
+    fun cutsAVeryLongNameAndKeepsTheExtension() {
+        val cut = "a".repeat(76) + ".pdf"
+
+        assertEquals(cut, safe("a".repeat(300) + ".pdf"))
+        assertEquals(cut, safe("a".repeat(300)))
+        assertEquals(cut, safe("a".repeat(77) + ".PDF"))
+    }
+
+    @Test
+    fun aNameOfEightyCharactersIsKeptWhole() {
+        val name = "a".repeat(76) + ".PDF"
+
+        assertEquals(name, safe(name))
+    }
+
+    @Test
+    fun cuttingALongNameLeavesNoSpaceBeforeTheExtension() {
+        val start = "a".repeat(75)
+
+        assertEquals("$start.pdf", safe(start + " " + "b".repeat(30) + ".pdf"))
+    }
+
+    @Test
+    fun aVolumeWithOddCharactersGivesNoPath() {
+        assertNull(external("..:data/x.pdf"))
+        assertNull(external("a/..:x.pdf"))
+        assertNull(external("my volume:x.pdf"))
+    }
+
+    @Test
+    fun aRawDownloadPathWithADotDotSegmentGivesNoPath() {
+        assertNull(downloads("raw:/storage/emulated/0/../x.pdf"))
+        assertNull(downloads("raw:/storage/emulated/0/Download/.."))
+    }
+
+    @Test
+    fun aRawDownloadPathMayHaveDotsInsideNames() {
+        assertEquals(
+            "/storage/emulated/0/Vol..2.pdf",
+            downloads("raw:/storage/emulated/0/Vol..2.pdf"),
+        )
+    }
+
+    @Test
+    fun anMsfDownloadIdNamesAMediaRow() {
+        assertEquals(123L, mediaId(downloadsProvider, "msf:123"))
+    }
+
+    @Test
+    fun otherDownloadIdsNameNoMediaRow() {
+        assertNull(mediaId(downloadsProvider, "raw:/x"))
+        assertNull(mediaId(downloadsProvider, "123"))
+        assertNull(mediaId(downloadsProvider, "document:45"))
+    }
+
+    @Test
+    fun aMediaIdNamesItsRow() {
+        assertEquals(45L, mediaId(mediaProvider, "document:45"))
+        assertEquals(7L, mediaId(mediaProvider, "image:7"))
+    }
+
+    @Test
+    fun anUnknownAuthorityOrAMalformedIdNamesNoMediaRow() {
+        assertNull(mediaId("com.example.documents", "msf:123"))
+        assertNull(mediaId(externalStorage, "primary:123"))
+        assertNull(mediaId(null, "msf:123"))
+        assertNull(mediaId(mediaProvider, null))
+        assertNull(mediaId(mediaProvider, "45"))
+        assertNull(mediaId(mediaProvider, ":45"))
+        assertNull(mediaId(mediaProvider, "document:"))
+        assertNull(mediaId(mediaProvider, "document:abc"))
     }
 }

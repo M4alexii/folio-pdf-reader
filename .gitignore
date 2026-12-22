@@ -11,3 +11,6 @@ signing/
 *.keystore
 e2e-*.log
 e2e-shots/
+
+# The design reference image: kept on this PC, not published.
+design/

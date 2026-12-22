@@ -1,0 +1,151 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Welcome picture: a stack of books, a phone showing a PDF, and a bookshelf. Fixed warm colours. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="312dp"
+    android:height="188dp"
+    android:viewportWidth="312"
+    android:viewportHeight="188">
+
+    <!-- Soft shadow under the books and the phone -->
+    <path
+        android:fillColor="#33A8844E"
+        android:pathData="M2,183 A95,4.5 0 0 1 192,183 A95,4.5 0 0 1 2,183 Z" />
+
+    <!-- Bookshelf: frame, back wall, two boards and the floor line -->
+    <path
+        android:fillColor="#FFB5835A"
+        android:strokeColor="#FF6B4A32"
+        android:strokeWidth="1.5"
+        android:strokeLineJoin="round"
+        android:pathData="M155,6 H301 V160 H155 Z" />
+    <path
+        android:fillColor="#FFEAD3AE"
+        android:pathData="M162,13 H294 V153 H162 Z" />
+    <path
+        android:fillColor="#FFB5835A"
+        android:pathData="M162,58 H294 V64 H162 Z M162,106 H294 V112 H162 Z" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFB89B78"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:pathData="M150,161 H310" />
+
+    <!-- Books on the shelves, one path per colour: brown, tan, blue-grey, rust, cream -->
+    <path
+        android:fillColor="#FF8C5A3C"
+        android:pathData="M176,22 H184 V58 H176 Z M244,50 H290 V58 H244 Z M232,74 H240 V106 H232 Z M264,106 L274,73 L282,75 L272,106 Z M243,117 H251 V153 H243 Z" />
+    <path
+        android:fillColor="#FFD9A066"
+        android:pathData="M185,27 H192 V58 H185 Z M214,58 L224,23 L232,25 L222,58 Z M241,70 H249 V106 H241 Z M193,116 H202 V153 H193 Z M261,124 H269 V153 H261 Z" />
+    <path
+        android:fillColor="#FF7A9095"
+        android:pathData="M193,20 H202 V58 H193 Z M184,123 H192 V153 H184 Z M271,153 L279,121 L287,123 L279,153 Z" />
+    <path
+        android:fillColor="#FFB5654A"
+        android:pathData="M203,25 H210 V58 H203 Z M250,78 H260 V106 H250 Z M174,118 H183 V153 H174 Z M252,120 H260 V153 H252 Z" />
+    <path
+        android:fillColor="#FFF3E6CC"
+        android:strokeColor="#FF6B4A32"
+        android:strokeWidth="1"
+        android:pathData="M248,42 H286 V50 H248 Z" />
+
+    <!-- Two PDF files on the shelves, with their red tags -->
+    <path
+        android:fillColor="#FFFFF9EF"
+        android:strokeColor="#FF6B4A32"
+        android:strokeWidth="1.2"
+        android:strokeLineJoin="round"
+        android:pathData="M196,70 H212 L220,78 V106 H196 Z M212,118 H228 L236,126 V153 H212 Z" />
+    <path
+        android:fillColor="#FFC0453A"
+        android:pathData="M192,86 H214 V97 H192 Z M208,133 H230 V144 H208 Z" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:pathData="M197,91.5 H209 M213,138.5 H225" />
+
+    <!-- Stack of books on the left: five covers, then their page edges -->
+    <path
+        android:fillColor="#FF8C5A3C"
+        android:strokeColor="#FF6B4A32"
+        android:strokeWidth="1.2"
+        android:strokeLineJoin="round"
+        android:pathData="M12,165 H104 V183 H12 C8,183 6,179 6,174 C6,169 8,165 12,165 Z" />
+    <path
+        android:fillColor="#FF7A9095"
+        android:strokeColor="#FF6B4A32"
+        android:strokeWidth="1.2"
+        android:strokeLineJoin="round"
+        android:pathData="M18,147 H100 V165 H18 C14,165 12,161 12,156 C12,151 14,147 18,147 Z" />
+    <path
+        android:fillColor="#FFD9A066"
+        android:strokeColor="#FF6B4A32"
+        android:strokeWidth="1.2"
+        android:strokeLineJoin="round"
+        android:pathData="M10,130 H98 V147 H10 C6,147 4,143 4,138.5 C4,134 6,130 10,130 Z" />
+    <path
+        android:fillColor="#FFB5654A"
+        android:strokeColor="#FF6B4A32"
+        android:strokeWidth="1.2"
+        android:strokeLineJoin="round"
+        android:pathData="M18,112 H94 V130 H18 C14,130 12,126 12,121 C12,116 14,112 18,112 Z" />
+    <path
+        android:fillColor="#FFC9965F"
+        android:strokeColor="#FF6B4A32"
+        android:strokeWidth="1.2"
+        android:strokeLineJoin="round"
+        android:pathData="M22,95 H90 V112 H22 C18,112 16,108 16,103.5 C16,99 18,95 22,95 Z" />
+    <path
+        android:fillColor="#FFF3E6CC"
+        android:pathData="M16,169 H103 V179 H16 Z M22,151 H99 V161 H22 Z M14,134 H97 V143 H14 Z M22,116 H93 V126 H22 Z M26,99 H89 V108 H26 Z" />
+
+    <!-- Phone: body, screen and camera pill -->
+    <path
+        android:fillColor="#FF3F322A"
+        android:strokeColor="#FF8A6F58"
+        android:strokeWidth="1.5"
+        android:pathData="M108,32 H160 A12,12 0 0 1 172,44 V172 A12,12 0 0 1 160,184 H108 A12,12 0 0 1 96,172 V44 A12,12 0 0 1 108,32 Z" />
+    <path
+        android:fillColor="#FFFFF9EF"
+        android:pathData="M109,37 H159 A8,8 0 0 1 167,45 V171 A8,8 0 0 1 159,179 H109 A8,8 0 0 1 101,171 V45 A8,8 0 0 1 109,37 Z" />
+    <path
+        android:fillColor="#FF3F322A"
+        android:pathData="M126,39 H142 A3,3 0 0 1 142,45 H126 A3,3 0 0 1 126,39 Z" />
+
+    <!-- On the screen: scan corners, the document, its red tag and the letters P D F -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFB8864E"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M109,89 V80 H118 M150,80 H159 V89 M159,127 V136 H150 M118,136 H109 V127" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:strokeColor="#FF6B4A32"
+        android:strokeWidth="1.5"
+        android:strokeLineJoin="round"
+        android:pathData="M121,87 H140 L149,96 V129 H121 Z M140,87 V96 H149" />
+    <path
+        android:fillColor="#FFC0453A"
+        android:pathData="M115,104 H144 V120 H115 Z" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.6"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M119,116 V108 H121.5 A2.2,2.2 0 0 1 121.5,112.4 H119 M126.5,108 V116 H128 C131,116 132.5,114.5 132.5,112 C132.5,109.5 131,108 128,108 Z M136,116 V108 H140.5 M136,112 H139.5" />
+
+    <!-- Little spark flying from the phone to the shelf -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FF6B4A32"
+        android:strokeWidth="1.6"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M176,96 L188,90 M183,89 L188,90 L186,95 M178,80 V88 M174,84 H182" />
+</vector>

@@ -13,15 +13,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -36,6 +34,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
@@ -56,14 +55,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -71,8 +73,11 @@ import com.folio.reader.R
 import com.folio.reader.data.BookRecord
 import com.folio.reader.data.BookStore
 import com.folio.reader.data.MAX_COLLECTION_NAME
+import com.folio.reader.data.libraryFooter
+import com.folio.reader.data.matchesSearch
 import com.folio.reader.pdf.Covers
 import java.io.File
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** What Android's file picker is asked to show: PDFs, and plain files that may be PDFs without the right label. */
@@ -88,6 +93,7 @@ fun LibraryScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val colors = MaterialTheme.colorScheme
 
     val books = library.books
     val records = remember(books) { books.associate { it.absolutePath to store.record(it.absolutePath) } }
@@ -99,11 +105,23 @@ fun LibraryScreen(
         )
     }
     val selected = library.selectedCollection
-    val visible = if (selected == null) {
-        sorted
-    } else {
-        val members = library.membership[selected] ?: emptySet()
-        sorted.filter { it.absolutePath in members }
+    val query = library.query
+    val authors = library.authors
+    val membership = library.membership
+    val shown = remember(sorted, selected, membership, query, authors) {
+        val members = if (selected == null) null else membership[selected] ?: emptySet()
+        sorted.filter { file ->
+            (members == null || file.absolutePath in members) &&
+                matchesSearch(file.nameWithoutExtension, authors[file.absolutePath], query)
+        }
+    }
+
+    // Keeps "2 mins ago" in the footer moving.
+    val now by produceState(initialValue = System.currentTimeMillis()) {
+        while (true) {
+            delay(30_000)
+            value = System.currentTimeMillis()
+        }
     }
 
     var showNewCollection by remember { mutableStateOf(false) }
@@ -126,15 +144,16 @@ fun LibraryScreen(
         }
     }
 
-    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+    Surface(modifier = Modifier.fillMaxSize(), color = colors.background) {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             Row(
-                modifier = Modifier.fillMaxWidth().height(56.dp).padding(start = 16.dp, end = 4.dp),
+                modifier = Modifier.fillMaxWidth().height(56.dp).padding(start = 18.dp, end = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
                     text = "Folio",
                     style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f),
                 )
                 if (library.scanning) {
@@ -163,9 +182,11 @@ fun LibraryScreen(
                 }
             }
 
+            SearchBox(query = query, onQueryChange = { library.query = it })
+
             LazyRow(
-                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                contentPadding = PaddingValues(horizontal = 12.dp),
+                modifier = Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 6.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -180,44 +201,56 @@ fun LibraryScreen(
                 }
             }
 
-            when {
-                visible.isNotEmpty() -> {
-                    val navigationBar = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-                    LazyVerticalGrid(
-                        columns = GridCells.Adaptive(minSize = 104.dp),
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(
-                            start = 10.dp,
-                            end = 10.dp,
-                            top = 4.dp,
-                            bottom = 16.dp + navigationBar,
-                        ),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        gridItems(visible, key = { it.absolutePath }) { file ->
-                            BookCard(
-                                file = file,
-                                record = records[file.absolutePath] ?: BookRecord(file.absolutePath),
-                                onClick = { onOpen(file) },
-                                onMenu = { menuBook = file },
-                            )
+            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                when {
+                    shown.isNotEmpty() -> {
+                        LazyVerticalGrid(
+                            columns = GridCells.Adaptive(minSize = 150.dp),
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            gridItems(shown, key = { it.absolutePath }) { file ->
+                                BookCard(
+                                    file = file,
+                                    record = records[file.absolutePath] ?: BookRecord(file.absolutePath),
+                                    author = authors[file.absolutePath],
+                                    onClick = { onOpen(file) },
+                                    onMenu = { menuBook = file },
+                                )
+                            }
                         }
                     }
+
+                    query.isNotBlank() && sorted.isNotEmpty() ->
+                        LibraryMessage("No books match \"${query.trim()}\".")
+
+                    selected != null && sorted.isNotEmpty() ->
+                        LibraryMessage("No books in this collection yet.\nTap the three dots on a book to add it.")
+
+                    library.scanning || !library.scanned ->
+                        LibraryMessage("Looking for PDF books on your phone…")
+
+                    else ->
+                        LibraryMessage(
+                            "No PDF files were found on this phone.\n" +
+                                "Tap + at the top to choose one yourself.",
+                        )
                 }
-
-                selected != null && sorted.isNotEmpty() ->
-                    LibraryMessage("No books in this collection yet.\nTap the three dots on a book to add it.")
-
-                library.scanning || !library.scanned ->
-                    LibraryMessage("Looking for PDF books on your phone…")
-
-                else ->
-                    LibraryMessage(
-                        "No PDF files were found on this phone.\n" +
-                            "Tap + at the top to choose one yourself.",
-                    )
             }
+
+            Text(
+                text = libraryFooter(books.size, library.lastScan, now),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(vertical = 10.dp)
+                    .testTag("libraryFooter"),
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
         }
     }
 
@@ -293,7 +326,69 @@ fun LibraryScreen(
     }
 }
 
-/** One collection in the row under the title. The chosen one is filled in. */
+/** The search box under the title: type part of a title or an author's name. */
+@Composable
+private fun SearchBox(query: String, onQueryChange: (String) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(10.dp)
+    BasicTextField(
+        value = query,
+        onValueChange = onQueryChange,
+        singleLine = true,
+        textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface),
+        cursorBrush = SolidColor(colors.primary),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .height(46.dp)
+            .clip(shape)
+            .background(colors.surfaceContainerLowest)
+            .border(1.dp, colors.outline, shape)
+            .testTag("searchBooks"),
+        decorationBox = { innerTextField ->
+            Row(
+                modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_search),
+                    contentDescription = null,
+                    tint = colors.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp),
+                )
+                Spacer(Modifier.width(10.dp))
+                Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                    if (query.isEmpty()) {
+                        Text(
+                            text = "Search books…",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = colors.onSurfaceVariant,
+                        )
+                    }
+                    innerTextField()
+                }
+                if (query.isNotEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .clickable(role = Role.Button) { onQueryChange("") },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_close),
+                            contentDescription = "Clear search",
+                            tint = colors.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+            }
+        },
+    )
+}
+
+/** One collection in the row under the search box. The chosen one is filled in. */
 @Composable
 private fun Chip(label: String, selected: Boolean, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
@@ -303,7 +398,7 @@ private fun Chip(label: String, selected: Boolean, onClick: () -> Unit) {
             .clip(shape)
             .background(if (selected) colors.primary else colors.surfaceVariant)
             .selectable(selected = selected, role = Role.Tab, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 8.dp),
+            .padding(horizontal = 14.dp, vertical = 7.dp),
     ) {
         Text(
             text = label,
@@ -321,9 +416,9 @@ private fun NewCollectionChip(onClick: () -> Unit) {
     Box(
         modifier = Modifier
             .clip(shape)
-            .border(1.dp, colors.outlineVariant, shape)
+            .border(1.dp, colors.outline, shape)
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 8.dp),
+            .padding(horizontal = 14.dp, vertical = 7.dp),
     ) {
         Text(
             text = "+ New collection",
@@ -346,87 +441,126 @@ private fun LibraryMessage(text: String) {
     }
 }
 
+/** A book in the library: its cover, title, author, and how far the reader has got. */
 @Composable
-private fun BookCard(file: File, record: BookRecord, onClick: () -> Unit, onMenu: () -> Unit) {
+private fun BookCard(
+    file: File,
+    record: BookRecord,
+    author: String?,
+    onClick: () -> Unit,
+    onMenu: () -> Unit,
+) {
     val context = LocalContext.current.applicationContext
+    val colors = MaterialTheme.colorScheme
     val title = file.nameWithoutExtension
     val cover by produceState<ImageBitmap?>(initialValue = null, file.absolutePath) {
         value = Covers.load(context, file, 360)?.asImageBitmap()
     }
-    val coverShape = RoundedCornerShape(6.dp)
+    val coverShape = RoundedCornerShape(4.dp)
 
     Column(
         modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
+            .clip(RoundedCornerShape(10.dp))
             .clickable(onClick = onClick)
-            .padding(6.dp),
+            .padding(8.dp),
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(0.7f)
-                .clip(coverShape)
-                .background(MaterialTheme.colorScheme.surfaceVariant)
-                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, coverShape),
-            contentAlignment = Alignment.Center,
-        ) {
+        Box(modifier = Modifier.fillMaxWidth().height(168.dp)) {
             val image = cover
-            if (image != null) {
-                Image(
-                    bitmap = image,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
+            // Covers keep the shape of the book's first page, within sensible limits.
+            val ratio = if (image != null && image.height > 0) {
+                (image.width.toFloat() / image.height).coerceIn(0.55f, 0.9f)
             } else {
-                Text(
-                    text = title.take(1).uppercase(),
-                    style = MaterialTheme.typography.headlineLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                0.7f
+            }
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .fillMaxHeight()
+                    .aspectRatio(ratio)
+                    .shadow(elevation = 5.dp, shape = coverShape)
+                    .clip(coverShape)
+                    .background(colors.surfaceContainerLowest)
+                    .border(1.dp, colors.outlineVariant, coverShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (image != null) {
+                    Image(
+                        bitmap = image,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    Text(
+                        text = title.take(1).uppercase(),
+                        style = MaterialTheme.typography.headlineLarge,
+                        color = colors.onSurfaceVariant,
+                    )
+                }
             }
             // The book's menu: collections, and removing a book you added yourself.
             Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(4.dp)
                     .size(30.dp)
                     .clip(CircleShape)
-                    .background(Color.Black.copy(alpha = 0.45f))
                     .clickable(role = Role.Button, onClick = onMenu),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     painter = painterResource(R.drawable.ic_more_vert),
                     contentDescription = "Options for $title",
-                    tint = Color.White,
-                    modifier = Modifier.size(18.dp),
+                    tint = colors.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp),
                 )
             }
         }
-        Spacer(Modifier.height(6.dp))
-        Text(
-            text = title,
-            style = MaterialTheme.typography.bodyMedium,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Spacer(Modifier.height(4.dp))
-        if (record.started) {
-            ProgressLine(fraction = (record.lastPage + 1).toFloat() / record.pageCount)
-            Spacer(Modifier.height(3.dp))
+        Spacer(Modifier.height(10.dp))
+        Row(verticalAlignment = Alignment.Top) {
             Text(
-                text = pageOfLabel(record.lastPage, record.pageCount),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
             )
-        } else {
+            if (!record.started) {
+                Spacer(Modifier.width(6.dp))
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(colors.primaryContainer)
+                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                ) {
+                    Text(
+                        text = "New",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.onPrimaryContainer,
+                    )
+                }
+            }
+        }
+        if (!author.isNullOrBlank()) {
             Text(
-                text = "New",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                text = author,
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
+        Text(
+            text = if (record.started) libraryProgressLabel(record.lastPage, record.pageCount) else "0% read",
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.height(6.dp))
+        ProgressLine(
+            fraction = if (record.started) (record.lastPage + 1).toFloat() / record.pageCount else 0f,
+        )
     }
 }
 
@@ -437,7 +571,7 @@ private fun ProgressLine(fraction: Float) {
             .fillMaxWidth()
             .height(3.dp)
             .clip(RoundedCornerShape(2.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant),
+            .background(MaterialTheme.colorScheme.outlineVariant),
     ) {
         Box(
             modifier = Modifier

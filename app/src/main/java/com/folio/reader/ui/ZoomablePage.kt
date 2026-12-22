@@ -50,13 +50,28 @@ private const val SHARPEST_RENDER = 3f
 /** A tap this close to the left or right edge (as a share of the width) turns the page. */
 private const val EDGE_ZONE = 0.22f
 
-/** Turns white paper black and black ink white. Light mode simply does not use it. */
-private val InvertColors = ColorFilter.colorMatrix(
+/**
+ * Night reading: white paper becomes near-black (#151515) and black ink becomes warm white (#ECE6D8).
+ * Every colour in between is turned around the same way.
+ */
+private val NightPage = ColorFilter.colorMatrix(
     ColorMatrix(
         floatArrayOf(
-            -1f, 0f, 0f, 0f, 255f,
-            0f, -1f, 0f, 0f, 255f,
-            0f, 0f, -1f, 0f, 255f,
+            -0.843f, 0f, 0f, 0f, 236f,
+            0f, -0.82f, 0f, 0f, 230f,
+            0f, 0f, -0.765f, 0f, 216f,
+            0f, 0f, 0f, 1f, 0f,
+        ),
+    ),
+)
+
+/** Day reading: white paper takes the warm paper tone (#FBF3E3); ink stays as dark as it was. */
+private val PaperPage = ColorFilter.colorMatrix(
+    ColorMatrix(
+        floatArrayOf(
+            0.984f, 0f, 0f, 0f, 0f,
+            0f, 0.953f, 0f, 0f, 0f,
+            0f, 0f, 0.890f, 0f, 0f,
             0f, 0f, 0f, 1f, 0f,
         ),
     ),
@@ -208,7 +223,7 @@ fun ZoomablePage(
                     bitmap = image,
                     contentDescription = "Page ${index + 1}",
                     contentScale = ContentScale.Fit,
-                    colorFilter = if (dark) InvertColors else null,
+                    colorFilter = if (dark) NightPage else PaperPage,
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer {

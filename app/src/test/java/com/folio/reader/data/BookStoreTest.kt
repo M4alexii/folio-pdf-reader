@@ -414,4 +414,55 @@ class BookStoreTest {
         assertEquals(setOf(oddPath), reopened().booksIn("Odd"))
         assertEquals(listOf("Odd"), reopened().collectionsOf(oddPath))
     }
+
+    @Test
+    fun cuttingALongNameNeverSplitsAnEmoji() {
+        val start = "c".repeat(MAX_COLLECTION_NAME - 1)
+
+        assertEquals(start, store.createCollection("$start\uD83D\uDE00"))
+    }
+
+    // ---- The last search and the authors read from the PDFs ----
+
+    @Test
+    fun lastScanIsZeroUntilSetAndSurvivesReopening() {
+        assertEquals(0L, store.lastScan())
+
+        store.setLastScan(1_766_000_000_000L)
+
+        assertEquals(1_766_000_000_000L, reopened().lastScan())
+    }
+
+    @Test
+    fun cachedAuthorComesBackForTheSameVersionOfTheFile() {
+        assertNull(store.cachedAuthor(path, "100:5"))
+
+        store.setCachedAuthor(path, "100:5", "Frank Herbert")
+
+        assertEquals("Frank Herbert", reopened().cachedAuthor(path, "100:5"))
+    }
+
+    @Test
+    fun aPdfWithoutAnAuthorIsRememberedAsEmpty() {
+        store.setCachedAuthor(path, "100:5", null)
+
+        assertEquals("", reopened().cachedAuthor(path, "100:5"))
+    }
+
+    @Test
+    fun cachedAuthorIsIgnoredOnceTheFileHasChanged() {
+        store.setCachedAuthor(path, "100:5", "Frank Herbert")
+
+        assertNull(reopened().cachedAuthor(path, "200:9"))
+        assertNull(reopened().cachedAuthor(path, "100"))
+    }
+
+    @Test
+    fun anAuthorMayContainLineBreaksAndBars() {
+        val author = "Neil Gaiman |\nTerry Pratchett"
+
+        store.setCachedAuthor(path, "100:5", author)
+
+        assertEquals(author, reopened().cachedAuthor(path, "100:5"))
+    }
 }

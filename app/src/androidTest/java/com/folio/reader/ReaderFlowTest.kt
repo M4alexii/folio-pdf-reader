@@ -11,6 +11,8 @@ import android.os.Environment
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.util.Log
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertTextContains
@@ -41,6 +43,7 @@ import com.folio.reader.data.StorageAccess
 import java.io.File
 import java.io.FileOutputStream
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -49,10 +52,12 @@ import org.junit.runner.RunWith
 /**
  * Reads a real PDF on an emulator, the way a person would.
  *
- * CI runs the tests one at a time, in order, and stops the app in between. The first two are one
- * story told in two processes, so [step2_resumesAfterRestart] proves that the page and the bookmark
- * survive a real restart. [step3_collectionsAndManualBook] only needs the file access that CI and
- * step 1 grant, and brings its own books.
+ * CI runs the tests one at a time, in order, and stops the app in between.
+ * - [step0_welcomeScreen] has to run before CI gives the app access to the phone's files.
+ * - [step1_readBookmarkAndDarkMode] and [step2_resumesAfterRestart] are one story told in two
+ *   processes, which proves that the page and the bookmark survive a real restart.
+ * - [step3_collectionsAndManualBook] and [step4_searchAndAuthors] only need the file access that CI
+ *   and step 1 grant, and bring their own books.
  */
 @RunWith(AndroidJUnit4::class)
 class ReaderFlowTest {
@@ -68,10 +73,38 @@ class ReaderFlowTest {
     private val bookFile = File(downloads, "$BOOK_TITLE.pdf")
     private val screenshots = File(downloads, "folio-e2e")
 
+    /** Where pictures go while the app cannot write to Download. Step 1 moves them over. */
+    private val earlyScreenshots = File(context.getExternalFilesDir(null), "folio-e2e")
+
     /** The scan finds the first of these. The second is in a hidden folder, which the scan skips. */
     private val shelfFile = File(downloads, "$SHELF_TITLE.pdf")
     private val hiddenFolder = File(downloads, ".folio-e2e-hidden")
     private val manualFile = File(hiddenFolder, "$MANUAL_TITLE.pdf")
+
+    /** Only the second of these names its author. */
+    private val alphaFile = File(downloads, "$ALPHA_TITLE.pdf")
+    private val betaFile = File(downloads, "$BETA_TITLE.pdf")
+
+    @Test
+    fun step0_welcomeScreen() {
+        step("0.1 the app has no access to files yet") {
+            assertFalse(
+                "the app already has all-files access: CI has to run step 0 before granting it",
+                StorageAccess.hasAccess(context),
+            )
+        }
+
+        val scenario = step("0.2 launch the app") { ActivityScenario.launch(MainActivity::class.java) }
+        scenario.use {
+            step("0.2 the welcome screen asks for access") {
+                waitForNode(hasText("Welcome to Folio"))
+                compose.onNode(hasText("Folio needs permission to access your files.")).assertExists()
+                // Not clicked: it opens Android's settings, where this test cannot follow.
+                compose.onNode(hasText("Grant All Files Access") and IS_BUTTON).assertExists()
+                saveScreenshot("0-welcome")
+            }
+        }
+    }
 
     @Test
     fun step1_readBookmarkAndDarkMode() {
@@ -82,6 +115,7 @@ class ReaderFlowTest {
             // leave. That would spoil the colour checks, so tell it this was already explained.
             shell("settings put secure immersive_mode_confirmations confirmed")
         }
+        moveEarlyScreenshots()
         step("1.2 forget saved pages and settings") {
             val cleared = context.getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
                 .edit()
@@ -112,11 +146,11 @@ class ReaderFlowTest {
                 compose.onNode(hasContentDescription("Bookmark this page")).performClick()
                 waitForNode(hasContentDescription("Remove bookmark"))
             }
-            step("1.9 the page is black on white in light mode") {
+            step("1.9 the page is dark ink on light paper in light mode") {
                 waitForPageColours(inverted = false)
                 saveScreenshot("2-page2-light")
             }
-            step("1.10 dark mode turns the page white on black") {
+            step("1.10 dark mode turns the page to light ink on dark paper") {
                 compose.onNode(hasContentDescription("Dark mode")).performClick()
                 waitForNode(hasContentDescription("Light mode"))
                 waitForPageColours(inverted = true)
@@ -239,6 +273,52 @@ class ReaderFlowTest {
         removeShelf(store)
     }
 
+    @Test
+    fun step4_searchAndAuthors() {
+        step("4.1 create one book without an author and one with") {
+            assertTrue("no all-files access: CI or step 1 has to grant it first", StorageAccess.hasAccess(context))
+            delete(alphaFile, betaFile)
+            createBook(alphaFile, pageCount = 2)
+            createBook(betaFile, pageCount = 2)
+            // Android's PDF writer cannot name an author, so it is added at the end of the file. The
+            // PDF may not open after that, which is fine: only its card in the library matters here.
+            betaFile.appendText("\n9 0 obj\n<< /Author ($AUTHOR) >>\nendobj\n")
+        }
+
+        val both = listOf(ALPHA_TITLE, BETA_TITLE)
+        val scenario = step("4.2 launch the app") { ActivityScenario.launch(MainActivity::class.java) }
+        scenario.use {
+            step("4.2 the library shows both books, an author and the number of books") {
+                waitForBooks(shown = both)
+                waitForNode(hasText(BETA_TITLE) and hasText(AUTHOR))
+                compose.onNode(LIBRARY_FOOTER).assertTextContains("books found", substring = true)
+                saveScreenshot("10-library-authors")
+            }
+            step("4.3 search by title") {
+                compose.onNode(SEARCH_BOX).performTextInput("beta")
+                waitForBooks(shown = listOf(BETA_TITLE), hidden = listOf(ALPHA_TITLE))
+                saveScreenshot("11-search")
+                clearSearch()
+                waitForBooks(shown = both)
+            }
+            step("4.4 search by author, in capitals") {
+                compose.onNode(SEARCH_BOX).performTextInput("JANE")
+                waitForBooks(shown = listOf(BETA_TITLE), hidden = listOf(ALPHA_TITLE))
+                clearSearch()
+                waitForBooks(shown = both)
+            }
+            step("4.5 search for something no book has") {
+                compose.onNode(SEARCH_BOX).performTextInput("zzz")
+                waitForNode(hasText("No books match \"zzz\"."))
+                waitForBooks(shown = emptyList(), hidden = both)
+                clearSearch()
+                waitForBooks(shown = both)
+            }
+        }
+
+        delete(alphaFile, betaFile)
+    }
+
     // ---- Steps ----
 
     /** Runs one step. If it fails, the error says which step it was and what was on the screen. */
@@ -262,6 +342,13 @@ class ReaderFlowTest {
             waitForNode(back)
         }
         compose.waitForIdle()
+    }
+
+    /** Empties the search box with its own button, which goes away once the box is empty. */
+    private fun clearSearch() {
+        val clear = hasContentDescription("Clear search")
+        compose.onNode(clear).performClick()
+        waitForNoNode(clear)
     }
 
     /** Each page has a black box above the middle and nothing but paper in the middle. */
@@ -298,7 +385,11 @@ class ReaderFlowTest {
     private fun removeShelf(store: BookStore) {
         store.removeManualBook(manualFile.absolutePath)
         store.deleteCollection(COLLECTION)
-        for (file in listOf(shelfFile, manualFile, hiddenFolder)) {
+        delete(shelfFile, manualFile, hiddenFolder)
+    }
+
+    private fun delete(vararg files: File) {
+        for (file in files) {
             if (file.exists() && !file.delete()) Log.w(TAG, "Could not delete $file")
         }
     }
@@ -411,13 +502,26 @@ class ReaderFlowTest {
                 Log.w(TAG, "No screenshot for $name")
                 return
             }
-            screenshots.mkdirs()
-            FileOutputStream(File(screenshots, "$name.png")).use {
+            val folder = if (StorageAccess.hasAccess(context)) screenshots else earlyScreenshots
+            folder.mkdirs()
+            FileOutputStream(File(folder, "$name.png")).use {
                 screen.compress(Bitmap.CompressFormat.PNG, 100, it)
             }
             screen.recycle()
         } catch (e: Throwable) {
             Log.w(TAG, "Could not save screenshot $name", e)
+        }
+    }
+
+    /** Puts the pictures step 0 took with the others, so that CI only has one folder to collect. */
+    private fun moveEarlyScreenshots() {
+        try {
+            for (picture in earlyScreenshots.listFiles().orEmpty()) {
+                picture.copyTo(File(screenshots, picture.name), overwrite = true)
+                picture.delete()
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not move the pictures in $earlyScreenshots", e)
         }
     }
 
@@ -440,6 +544,9 @@ class ReaderFlowTest {
         const val SHELF_TITLE = "folio-e2e-shelf"
         const val MANUAL_TITLE = "folio-e2e-manual"
         const val COLLECTION = "Fantasy"
+        const val ALPHA_TITLE = "folio-e2e-alpha"
+        const val BETA_TITLE = "folio-e2e-beta"
+        const val AUTHOR = "Jane Tester"
 
         const val PAGE_COUNT = 5
         const val PAGE_WIDTH = 595
@@ -457,6 +564,9 @@ class ReaderFlowTest {
         val PAGER = hasTestTag("pager")
         val PAGE_INDICATOR = hasTestTag("pageIndicator")
         val COLLECTION_NAME_FIELD = hasTestTag("collectionName")
+        val SEARCH_BOX = hasTestTag("searchBooks")
+        val LIBRARY_FOOTER = hasTestTag("libraryFooter")
+        val IS_BUTTON = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button)
 
         // The collection's name is on its chip and, while a book's options are open, on a row there.
         val ALL_CHIP = hasText("All") and isSelectable()
