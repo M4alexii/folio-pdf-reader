@@ -55,11 +55,13 @@ jobs:
 
       - name: Check the APK is signed with Folio's key
         run: |
+          set -o pipefail
           cp app/build/outputs/apk/debug/app-debug.apk Folio.apk
-          # An APK signed with any other key could not be installed over the previous version.
+          # An APK signed with any other key could not be installed over the previous version,
+          # so the build stops unless the certificate is exactly Folio's (this is its public fingerprint).
           APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
           "$APKSIGNER" verify --print-certs Folio.apk | tee signer.txt
-          grep -q "CN=Folio" signer.txt
+          grep -q "certificate SHA-256 digest: 29a3a5b76c72c0f1a12e74a3c8dd58e7981ba6887bf9d5b982100ee39f994248" signer.txt
 
       - uses: actions/upload-artifact@v7
         with:

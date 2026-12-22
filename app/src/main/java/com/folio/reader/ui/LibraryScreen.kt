@@ -1,6 +1,5 @@
 package com.folio.reader.ui
 
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
@@ -19,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -44,7 +44,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -69,6 +68,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.folio.reader.R
 import com.folio.reader.data.BookRecord
 import com.folio.reader.data.BookStore
@@ -91,7 +91,6 @@ fun LibraryScreen(
     onToggleDark: () -> Unit,
     onOpen: (File) -> Unit,
 ) {
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val colors = MaterialTheme.colorScheme
 
@@ -131,21 +130,16 @@ fun LibraryScreen(
     var newCollectionFor by remember { mutableStateOf<File?>(null) }
 
     // For a book the automatic search missed: pick the file yourself. It joins the library and opens.
+    // If it cannot be added, the library says why (see the notice dialog at the end of this screen).
     val pickPdf = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
-            scope.launch {
-                val file = library.addManual(uri)
-                if (file != null) {
-                    onOpen(file)
-                } else {
-                    Toast.makeText(context, "Folio could not open that file as a PDF.", Toast.LENGTH_LONG).show()
-                }
-            }
+            scope.launch { library.addManual(uri)?.let(onOpen) }
         }
     }
 
     Surface(modifier = Modifier.fillMaxSize(), color = colors.background) {
-        Column(Modifier.fillMaxSize().statusBarsPadding()) {
+        // imePadding keeps the last search results above the keyboard.
+        Column(Modifier.fillMaxSize().statusBarsPadding().imePadding()) {
             Row(
                 modifier = Modifier.fillMaxWidth().height(56.dp).padding(start = 18.dp, end = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -153,7 +147,8 @@ fun LibraryScreen(
                 Text(
                     text = "Folio",
                     style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.SemiBold,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 24.sp,
                     modifier = Modifier.weight(1f),
                 )
                 if (library.scanning) {
@@ -182,11 +177,12 @@ fun LibraryScreen(
                 }
             }
 
+            Spacer(Modifier.height(8.dp))
             SearchBox(query = query, onQueryChange = { library.query = it })
 
             LazyRow(
                 modifier = Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 6.dp),
-                contentPadding = PaddingValues(horizontal = 16.dp),
+                contentPadding = PaddingValues(horizontal = 18.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -201,13 +197,46 @@ fun LibraryScreen(
                 }
             }
 
+            // Copying a picked book (from a cloud app, say) can take a while: show that it is happening.
+            if (library.importing > 0) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        text = "Adding your book…",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.onSurfaceVariant,
+                    )
+                }
+            }
+
+            // A book added by hand whose file has gone: say so instead of dropping it silently.
+            if (library.missing.isNotEmpty()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Can't find: " + library.missing.joinToString { it.name } +
+                            ". The file was moved or deleted.",
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.error,
+                    )
+                    DialogButton(text = "Remove", onClick = { library.forgetMissing() })
+                }
+            }
+
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 when {
                     shown.isNotEmpty() -> {
                         LazyVerticalGrid(
                             columns = GridCells.Adaptive(minSize = 150.dp),
                             modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 12.dp),
+                            contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 12.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
@@ -229,6 +258,13 @@ fun LibraryScreen(
                     selected != null && sorted.isNotEmpty() ->
                         LibraryMessage("No books in this collection yet.\nTap the three dots on a book to add it.")
 
+                    library.scanFailed ->
+                        LibraryMessage(
+                            "Folio could not read this phone's storage.\n" +
+                                "Check that file access is still switched on for Folio, " +
+                                "then tap the arrow at the top to look again.",
+                        )
+
                     library.scanning || !library.scanned ->
                         LibraryMessage("Looking for PDF books on your phone…")
 
@@ -240,6 +276,7 @@ fun LibraryScreen(
                 }
             }
 
+            Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(colors.outlineVariant))
             Text(
                 text = libraryFooter(books.size, library.lastScan, now),
                 modifier = Modifier
@@ -252,6 +289,21 @@ fun LibraryScreen(
                 textAlign = TextAlign.Center,
             )
         }
+    }
+
+    // Something the reader must be told, such as why a picked file could not be added.
+    val notice = library.notice
+    if (notice != null) {
+        AlertDialog(
+            shape = DialogShape,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+            tonalElevation = 0.dp,
+            onDismissRequest = { library.noticeShown() },
+            text = { Text(notice) },
+            confirmButton = {
+                DialogButton(text = "OK", onClick = { library.noticeShown() })
+            },
+        )
     }
 
     if (showNewCollection) {
@@ -339,10 +391,9 @@ private fun SearchBox(query: String, onQueryChange: (String) -> Unit) {
         cursorBrush = SolidColor(colors.primary),
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp)
+            .padding(horizontal = 18.dp)
             .height(46.dp)
             .clip(shape)
-            .background(colors.surfaceContainerLowest)
             .border(1.dp, colors.outline, shape)
             .testTag("searchBooks"),
         decorationBox = { innerTextField ->
@@ -370,7 +421,7 @@ private fun SearchBox(query: String, onQueryChange: (String) -> Unit) {
                 if (query.isNotEmpty()) {
                     Box(
                         modifier = Modifier
-                            .size(28.dp)
+                            .size(34.dp)
                             .clip(CircleShape)
                             .clickable(role = Role.Button) { onQueryChange("") },
                         contentAlignment = Alignment.Center,
@@ -393,17 +444,19 @@ private fun SearchBox(query: String, onQueryChange: (String) -> Unit) {
 private fun Chip(label: String, selected: Boolean, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(50)
+    // Quiet, like the "New" badge: solid gold is kept for the main button and for progress.
     Box(
         modifier = Modifier
             .clip(shape)
-            .background(if (selected) colors.primary else colors.surfaceVariant)
+            .background(if (selected) colors.primaryContainer else Color.Transparent)
+            .border(1.dp, if (selected) colors.primary else colors.outline, shape)
             .selectable(selected = selected, role = Role.Tab, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 7.dp),
+            .padding(horizontal = 14.dp, vertical = 8.dp),
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelLarge,
-            color = if (selected) colors.onPrimary else colors.onSurface,
+            color = if (selected) colors.onPrimaryContainer else colors.onSurface,
             maxLines = 1,
         )
     }
@@ -416,9 +469,9 @@ private fun NewCollectionChip(onClick: () -> Unit) {
     Box(
         modifier = Modifier
             .clip(shape)
-            .border(1.dp, colors.outline, shape)
+            .border(1.dp, colors.outlineVariant, shape)
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 7.dp),
+            .padding(horizontal = 14.dp, vertical = 8.dp),
     ) {
         Text(
             text = "+ New collection",
@@ -456,7 +509,7 @@ private fun BookCard(
     val cover by produceState<ImageBitmap?>(initialValue = null, file.absolutePath) {
         value = Covers.load(context, file, 360)?.asImageBitmap()
     }
-    val coverShape = RoundedCornerShape(4.dp)
+    val coverShape = RoundedCornerShape(6.dp)
 
     Column(
         modifier = Modifier
@@ -464,7 +517,8 @@ private fun BookCard(
             .clickable(onClick = onClick)
             .padding(8.dp),
     ) {
-        Box(modifier = Modifier.fillMaxWidth().height(168.dp)) {
+        // The cover sits centred in its column, a little over half as wide, as in the design.
+        Box(modifier = Modifier.fillMaxWidth().aspectRatio(1.24f)) {
             val image = cover
             // Covers keep the shape of the book's first page, within sensible limits.
             val ratio = if (image != null && image.height > 0) {
@@ -474,7 +528,7 @@ private fun BookCard(
             }
             Box(
                 modifier = Modifier
-                    .align(Alignment.BottomStart)
+                    .align(Alignment.BottomCenter)
                     .fillMaxHeight()
                     .aspectRatio(ratio)
                     .shadow(elevation = 5.dp, shape = coverShape)
@@ -498,25 +552,9 @@ private fun BookCard(
                     )
                 }
             }
-            // The book's menu: collections, and removing a book you added yourself.
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .size(30.dp)
-                    .clip(CircleShape)
-                    .clickable(role = Role.Button, onClick = onMenu),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_more_vert),
-                    contentDescription = "Options for $title",
-                    tint = colors.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp),
-                )
-            }
         }
-        Spacer(Modifier.height(10.dp))
-        Row(verticalAlignment = Alignment.Top) {
+        Spacer(Modifier.height(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleSmall,
@@ -540,16 +578,30 @@ private fun BookCard(
                     )
                 }
             }
+            // The book's menu: collections, and removing a book you added yourself.
+            Box(
+                modifier = Modifier
+                    .size(width = 28.dp, height = 34.dp)
+                    .clip(CircleShape)
+                    .clickable(role = Role.Button, onClick = onMenu),
+                contentAlignment = Alignment.CenterEnd,
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_more_vert),
+                    contentDescription = "Options for $title",
+                    tint = colors.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
         }
-        if (!author.isNullOrBlank()) {
-            Text(
-                text = author,
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
+        // Always there, even when empty, so neighbouring books line up.
+        Text(
+            text = author.orEmpty(),
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
         Text(
             text = if (record.started) libraryProgressLabel(record.lastPage, record.pageCount) else "0% read",
             style = MaterialTheme.typography.bodySmall,
@@ -566,17 +618,19 @@ private fun BookCard(
 
 @Composable
 private fun ProgressLine(fraction: Float) {
+    val round = RoundedCornerShape(50)
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(3.dp)
-            .clip(RoundedCornerShape(2.dp))
+            .height(4.dp)
+            .clip(round)
             .background(MaterialTheme.colorScheme.outlineVariant),
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth(fraction.coerceIn(0f, 1f))
                 .fillMaxHeight()
+                .clip(round)
                 .background(MaterialTheme.colorScheme.primary),
         )
     }
@@ -595,8 +649,11 @@ private fun NameDialog(
     var rejected by remember { mutableStateOf(false) }
 
     AlertDialog(
+        shape = DialogShape,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+        tonalElevation = 0.dp,
         onDismissRequest = onDismiss,
-        title = { Text(title) },
+        title = { Text(title, fontWeight = FontWeight.SemiBold) },
         text = {
             Column {
                 OutlinedTextField(
@@ -621,12 +678,13 @@ private fun NameDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { if (onConfirm(text)) onDismiss() else rejected = true }) {
-                Text(confirmLabel)
-            }
+            DialogButton(
+                text = confirmLabel,
+                onClick = { if (onConfirm(text)) onDismiss() else rejected = true },
+            )
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            DialogButton(text = "Cancel", onClick = onDismiss)
         },
     )
 }
@@ -640,14 +698,17 @@ private fun CollectionMenuDialog(
     onDismiss: () -> Unit,
 ) {
     AlertDialog(
+        shape = DialogShape,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+        tonalElevation = 0.dp,
         onDismissRequest = onDismiss,
-        title = { Text(name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+        title = { Text(name, maxLines = 2, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold) },
         text = { Text("Deleting a collection does not delete its books.") },
         confirmButton = {
             Row {
-                TextButton(onClick = onDelete) { Text("Delete") }
-                TextButton(onClick = onRename) { Text("Rename") }
-                TextButton(onClick = onDismiss) { Text("Close") }
+                DialogButton(text = "Delete", onClick = onDelete)
+                DialogButton(text = "Rename", onClick = onRename)
+                DialogButton(text = "Close", onClick = onDismiss)
             }
         },
     )
@@ -666,8 +727,11 @@ private fun BookMenuDialog(
     onDismiss: () -> Unit,
 ) {
     AlertDialog(
+        shape = DialogShape,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+        tonalElevation = 0.dp,
         onDismissRequest = onDismiss,
-        title = { Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+        title = { Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold) },
         text = {
             Column {
                 Text(
@@ -695,14 +759,14 @@ private fun BookMenuDialog(
                         }
                     }
                 }
-                TextButton(onClick = onNewCollection) { Text("New collection…") }
+                DialogButton(text = "New collection…", onClick = onNewCollection)
                 if (removable) {
-                    TextButton(onClick = onRemove) { Text("Remove from library") }
+                    DialogButton(text = "Remove from library", onClick = onRemove)
                 }
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Done") }
+            DialogButton(text = "Done", onClick = onDismiss)
         },
     )
 }

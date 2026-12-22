@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
+import android.util.Log
 import android.util.LruCache
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
@@ -65,7 +66,8 @@ class PdfPages private constructor(
                 page.close()
             }
         } catch (e: Throwable) {
-            // A damaged page or a phone short on memory: show nothing rather than crash.
+            // A damaged page or a phone short on memory: the reader is told, the app does not crash.
+            Log.e("Folio", "Page ${index + 1} could not be drawn", e)
             null
         }
 

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Android 11 and older. Folio's own copies of books stay out of the cloud backup: they are big, and
+  past Android's size limit nothing would be backed up at all, including pages and collections.
+-->
+<full-backup-content>
+    <exclude domain="file" path="imported/" />
+</full-backup-content>

@@ -5,6 +5,7 @@ import android.app.Activity
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -81,7 +82,7 @@ fun PermissionScreen(onGranted: () -> Unit) {
                 modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Spacer(Modifier.height(32.dp))
+                Spacer(Modifier.height(48.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
                         painter = painterResource(R.drawable.ic_folio_logo),
@@ -109,13 +110,13 @@ fun PermissionScreen(onGranted: () -> Unit) {
                     style = MaterialTheme.typography.bodyLarge,
                     textAlign = TextAlign.Center,
                 )
-                Spacer(Modifier.height(24.dp))
+                Spacer(Modifier.height(36.dp))
                 Image(
                     painter = painterResource(R.drawable.ic_welcome_illustration),
                     contentDescription = null,
                     modifier = Modifier.fillMaxWidth().height(200.dp),
                 )
-                Spacer(Modifier.height(24.dp))
+                Spacer(Modifier.height(34.dp))
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp),
@@ -127,7 +128,7 @@ fun PermissionScreen(onGranted: () -> Unit) {
                         Text(
                             text = "Folio needs permission to access your files.",
                             style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.SemiBold,
                         )
                         Spacer(Modifier.height(8.dp))
                         Text(
@@ -154,7 +155,14 @@ fun PermissionScreen(onGranted: () -> Unit) {
             Button(
                 onClick = {
                     if (StorageAccess.usesAllFilesSwitch) {
-                        StorageAccess.openAllFilesSettings(context)
+                        if (!StorageAccess.openAllFilesSettings(context)) {
+                            // A rare phone that will not open the switch for us: say where it is.
+                            Toast.makeText(
+                                context,
+                                "Open Settings > Apps > Folio > Permissions and allow access to all files.",
+                                Toast.LENGTH_LONG,
+                            ).show()
+                        }
                     } else {
                         askPermission.launch(Manifest.permission.READ_EXTERNAL_STORAGE)
                     }

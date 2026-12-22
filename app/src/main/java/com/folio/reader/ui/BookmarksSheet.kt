@@ -15,11 +15,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.folio.reader.R
 
@@ -32,11 +32,14 @@ fun BookmarksSheet(
     onDismiss: () -> Unit,
 ) {
     AlertDialog(
+        shape = DialogShape,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+        tonalElevation = 0.dp,
         onDismissRequest = onDismiss,
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Close") }
+            DialogButton(text = "Close", onClick = onDismiss)
         },
-        title = { Text("Bookmarks") },
+        title = { Text("Bookmarks", fontWeight = FontWeight.SemiBold) },
         text = {
             if (bookmarks.isEmpty()) {
                 Text("No bookmarks yet. Tap the ribbon at the top to mark the page you are on.")
@@ -57,7 +60,12 @@ fun BookmarksSheet(
                                 modifier = Modifier.size(20.dp),
                             )
                             Spacer(Modifier.width(12.dp))
-                            Text(text = "Page ${page + 1}", modifier = Modifier.weight(1f))
+                            Text(
+                                text = "Page ${page + 1}",
+                                modifier = Modifier.weight(1f),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
                             IconButton(onClick = { onRemove(page) }) {
                                 Icon(
                                     painter = painterResource(R.drawable.ic_close),

@@ -34,7 +34,8 @@ fun PageSlider(
     onValueChangeFinished: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val accent = MaterialTheme.colorScheme.primary
+    // Gold by day, pale cream at night.
+    val accent = MaterialTheme.colorScheme.tertiary
     val track = MaterialTheme.colorScheme.outline
     val change by rememberUpdatedState(onValueChange)
     val finished by rememberUpdatedState(onValueChangeFinished)
@@ -47,10 +48,15 @@ fun PageSlider(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(36.dp)
+            .height(48.dp)
             .semantics {
                 contentDescription = "Page slider"
-                progressBarRangeInfo = ProgressBarRangeInfo(value.coerceIn(start, end), start..end)
+                // One step per page, so a screen reader moves a page at a time.
+                progressBarRangeInfo = ProgressBarRangeInfo(
+                    current = value.coerceIn(start, end),
+                    range = start..end,
+                    steps = ((end - start).toInt() - 1).coerceAtLeast(0),
+                )
                 setProgress { target ->
                     change(target.coerceIn(start, end))
                     finished()
@@ -62,12 +68,16 @@ fun PageSlider(
                 awaitEachGesture {
                     val down = awaitFirstDown()
                     down.consume()
-                    change(valueAt(down.position.x, size.width.toFloat(), handle, start, span))
-                    drag(down.id) { moved ->
-                        moved.consume()
-                        change(valueAt(moved.position.x, size.width.toFloat(), handle, start, span))
+                    try {
+                        change(valueAt(down.position.x, size.width.toFloat(), handle, start, span))
+                        drag(down.id) { moved ->
+                            moved.consume()
+                            change(valueAt(moved.position.x, size.width.toFloat(), handle, start, span))
+                        }
+                    } finally {
+                        // Also when the slider goes away in the middle of a drag.
+                        finished()
                     }
-                    finished()
                 }
             }
             .drawBehind {
@@ -76,10 +86,10 @@ fun PageSlider(
                 val left = handle
                 val right = size.width - handle
                 val x = left + (right - left) * fraction
-                val stroke = 2.dp.toPx()
+                val stroke = 3.dp.toPx()
                 drawLine(track, Offset(left, y), Offset(right, y), strokeWidth = stroke, cap = StrokeCap.Round)
                 drawLine(accent, Offset(left, y), Offset(x, y), strokeWidth = stroke, cap = StrokeCap.Round)
-                drawCircle(accent, radius = handle * 0.8f, center = Offset(x, y))
+                drawCircle(accent, radius = handle * 0.9f, center = Offset(x, y))
             },
     )
 }

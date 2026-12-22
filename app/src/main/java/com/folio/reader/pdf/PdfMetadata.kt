@@ -15,6 +15,7 @@ object PdfMetadata {
     private const val SCAN_BYTES = 512 * 1024
     private const val MAX_STRING_CHARS = 4096
     private const val MAX_AUTHOR_CHARS = 80
+    private const val MAX_CREATOR_CHARS = 8 * 1024
     private const val AUTHOR_KEY = "/Author"
     private const val CREATOR_OPEN = "<dc:creator"
     private const val CREATOR_CLOSE = "</dc:creator>"
@@ -22,10 +23,19 @@ object PdfMetadata {
 
     /** The author stored in the PDF, or null when there is none Folio can read. Never throws. */
     fun author(file: File): String? = try {
-        val ends = readEnds(file)
-        if (ends.any { "/Encrypt" in it }) null else infoAuthor(ends) ?: xmpAuthor(ends)
-    } catch (e: Exception) {
+        authorOrThrow(file)
+    } catch (e: Throwable) {
+        // Includes running out of memory on an odd file: no author is better than a crash.
         null
+    }
+
+    /**
+     * Like [author], but lets a reading problem through, so the caller can tell "this PDF has no
+     * author" (null) from "the file could not be read just now" (an exception) and try again later.
+     */
+    fun authorOrThrow(file: File): String? {
+        val ends = readEnds(file)
+        return if (ends.any { "/Encrypt" in it }) null else infoAuthor(ends) ?: xmpAuthor(ends)
     }
 
     /**
@@ -176,9 +186,11 @@ object PdfMetadata {
 
     /** The first entry of the `<dc:creator>` list that opens at [open]. */
     private fun firstListItem(text: String, open: Int): String? {
-        val close = text.indexOf(CREATOR_CLOSE, open)
+        // Only look a short way ahead, so a damaged file full of opening tags cannot keep this busy.
+        val block = text.substring(open, minOf(text.length, open + MAX_CREATOR_CHARS))
+        val close = block.indexOf(CREATOR_CLOSE)
         if (close < 0) return null
-        val item = LIST_ITEM.find(text.substring(open, close)) ?: return null
+        val item = LIST_ITEM.find(block.substring(0, close)) ?: return null
         val bytes = item.groupValues[1].toByteArray(Charsets.ISO_8859_1)
 
         // &amp; goes last, so that "&amp;lt;" stays the text "&lt;".

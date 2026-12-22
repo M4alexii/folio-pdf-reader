@@ -130,6 +130,42 @@ class BookStore(private val storage: KeyValueStore) {
         storage.putString(AUTHOR_PREFIX + path, fileStamp + "\n" + (author ?: ""))
     }
 
+    /** The file stamp saved with the author, or null if this book's author was never looked up. */
+    fun cachedStamp(path: String): String? {
+        val value = storage.getString(AUTHOR_PREFIX + path) ?: return null
+        val cut = value.indexOf('\n')
+        return if (cut < 0) null else value.substring(0, cut)
+    }
+
+    // ---- Books that were moved or removed ----
+
+    /**
+     * A book's file was moved to another folder: carry its page, bookmarks, author and collections
+     * over to the new place. Does nothing if the new place already has a reading record of its own.
+     * Returns true when the record was moved.
+     */
+    fun moveBook(oldPath: String, newPath: String): Boolean {
+        if (oldPath == newPath) return false
+        val oldValue = storage.getString(BOOK_PREFIX + oldPath)
+        if (record(newPath).started) return false
+
+        if (oldValue != null) storage.putString(BOOK_PREFIX + newPath, oldValue)
+        val author = storage.getString(AUTHOR_PREFIX + oldPath)
+        if (author != null) storage.putString(AUTHOR_PREFIX + newPath, author)
+        for (name in collections()) {
+            val books = booksIn(name)
+            if (oldPath in books) storage.putStringSet(COLLECTION_PREFIX + name, books - oldPath + newPath)
+        }
+        forget(oldPath)
+        return true
+    }
+
+    /** Drops everything remembered about a book that is gone for good: page, bookmarks and author. */
+    fun forget(path: String) {
+        storage.putString(BOOK_PREFIX + path, null)
+        storage.putString(AUTHOR_PREFIX + path, null)
+    }
+
     // ---- Books the reader added by hand ----
 
     /** PDFs the reader picked themselves. They stay in the library whatever a scan finds. */
@@ -211,6 +247,19 @@ class BookStore(private val storage: KeyValueStore) {
         const val COLLECTIONS_KEY = "collections"
         const val COLLECTION_PREFIX = "collection:"
     }
+}
+
+/**
+ * Identifies one version of a file: it changes when the file's size or date changes.
+ * The leading version lets a future, better reader look at unchanged books again.
+ */
+fun fileStamp(length: Long, lastModified: Long): String = "v1:$length:$lastModified"
+
+/** The file size inside a [fileStamp], or null if the stamp is missing or in another form. */
+fun stampLength(stamp: String?): Long? {
+    val parts = stamp?.split(":") ?: return null
+    if (parts.size != 3 || parts[0] != "v1") return null
+    return parts[1].toLongOrNull()
 }
 
 /** The longest name a collection can have. */

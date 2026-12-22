@@ -5,6 +5,7 @@ package com.folio.reader.ui
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.util.Log
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -56,6 +57,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -74,7 +76,8 @@ import kotlinx.coroutines.withContext
 private class ReaderSession(file: File) {
     var pages by mutableStateOf<PdfPages?>(null)
         private set
-    var failed by mutableStateOf(false)
+    /** Why the book could not be opened, in words for the reader; null while all is well. */
+    var failure by mutableStateOf<String?>(null)
         private set
 
     private var closed = false
@@ -82,11 +85,20 @@ private class ReaderSession(file: File) {
 
     init {
         scope.launch {
-            val opened = withContext(Dispatchers.IO) { runCatching { PdfPages.open(file) }.getOrNull() }
+            val opened = withContext(Dispatchers.IO) {
+                runCatching { PdfPages.open(file) }
+                    .onFailure { Log.w("Folio", "Could not open $file", it) }
+            }
+            val book = opened.getOrNull()
             when {
-                closed -> opened?.closeAsync()
-                opened == null -> failed = true
-                else -> pages = opened
+                closed -> book?.closeAsync()
+                book != null -> pages = book
+                !file.exists() ->
+                    failure = "This book's file is no longer on the phone.\nIt was moved or deleted."
+                opened.exceptionOrNull() is SecurityException ->
+                    failure = "This PDF is locked with a password.\nFolio cannot open locked PDFs."
+                else ->
+                    failure = "Folio can't open this PDF.\nThe file seems to be damaged."
             }
         }
     }
@@ -115,9 +127,13 @@ fun ReaderScreen(
     val paper = if (dark) FolioColors.Night else FolioColors.Paper
     Box(modifier = Modifier.fillMaxSize().background(paper)) {
         val pages = session.pages
+        val failure = session.failure
         when {
-            session.failed || (pages != null && pages.pageCount == 0) ->
-                ReaderError(dark = dark, onBack = onBack)
+            failure != null ->
+                ReaderError(message = failure, dark = dark, onBack = onBack)
+
+            pages != null && pages.pageCount == 0 ->
+                ReaderError(message = "Folio can't open this PDF.\nIt has no pages.", dark = dark, onBack = onBack)
 
             pages == null ->
                 CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
@@ -136,14 +152,14 @@ fun ReaderScreen(
 }
 
 @Composable
-private fun ReaderError(dark: Boolean, onBack: () -> Unit) {
+private fun ReaderError(message: String, dark: Boolean, onBack: () -> Unit) {
     Column(
         modifier = Modifier.fillMaxSize().padding(32.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(
-            text = "Folio can't open this PDF.\nIt may be password-protected, damaged or deleted.",
+            text = message,
             style = MaterialTheme.typography.bodyLarge,
             color = if (dark) FolioColors.NightInk else FolioColors.Ink,
             textAlign = TextAlign.Center,
@@ -294,7 +310,8 @@ private fun ReaderContent(
                         Text(
                             text = file.name,
                             modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
-                            style = MaterialTheme.typography.titleMedium,
+                            style = MaterialTheme.typography.titleLarge,
+                            fontSize = 20.sp,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -340,7 +357,7 @@ private fun ReaderContent(
                         modifier = Modifier
                             .fillMaxWidth()
                             .navigationBarsPadding()
-                            .padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 10.dp),
+                            .padding(start = 20.dp, end = 20.dp, top = 0.dp, bottom = 10.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         if (pageCount > 1) {
@@ -354,6 +371,8 @@ private fun ReaderContent(
                                 onValueChangeFinished = {
                                     val target = sliderValue.roundToInt().coerceIn(0, pageCount - 1)
                                     sliding = false
+                                    // Rest the handle exactly on the page, never between two.
+                                    sliderValue = target.toFloat()
                                     scope.launch { pagerState.scrollToPage(target) }
                                 },
                             )
@@ -366,8 +385,8 @@ private fun ReaderContent(
                         Spacer(Modifier.height(2.dp))
                         Text(
                             text = "Tap center for menu • Swipe to turn page",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = softInk,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ink.copy(alpha = 0.8f),
                             textAlign = TextAlign.Center,
                         )
                     }

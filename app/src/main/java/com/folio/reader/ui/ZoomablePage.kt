@@ -10,8 +10,11 @@ import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -34,6 +37,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.folio.reader.pdf.PdfPages
@@ -51,27 +55,27 @@ private const val SHARPEST_RENDER = 3f
 private const val EDGE_ZONE = 0.22f
 
 /**
- * Night reading: white paper becomes near-black (#151515) and black ink becomes warm white (#ECE6D8).
+ * Night reading: white paper becomes near-black (#101011) and black ink becomes warm white (#F2EEE6).
  * Every colour in between is turned around the same way.
  */
 private val NightPage = ColorFilter.colorMatrix(
     ColorMatrix(
         floatArrayOf(
-            -0.843f, 0f, 0f, 0f, 236f,
-            0f, -0.82f, 0f, 0f, 230f,
-            0f, 0f, -0.765f, 0f, 216f,
+            -0.886f, 0f, 0f, 0f, 242f,
+            0f, -0.871f, 0f, 0f, 238f,
+            0f, 0f, -0.835f, 0f, 230f,
             0f, 0f, 0f, 1f, 0f,
         ),
     ),
 )
 
-/** Day reading: white paper takes the warm paper tone (#FBF3E3); ink stays as dark as it was. */
+/** Day reading: white paper takes the warm paper tone (#F7F2E6); ink stays as dark as it was. */
 private val PaperPage = ColorFilter.colorMatrix(
     ColorMatrix(
         floatArrayOf(
-            0.984f, 0f, 0f, 0f, 0f,
-            0f, 0.953f, 0f, 0f, 0f,
-            0f, 0f, 0.890f, 0f, 0f,
+            0.969f, 0f, 0f, 0f, 0f,
+            0f, 0.949f, 0f, 0f, 0f,
+            0f, 0f, 0.902f, 0f, 0f,
             0f, 0f, 0f, 1f, 0f,
         ),
     ),
@@ -97,6 +101,8 @@ fun ZoomablePage(
     var offset by remember { mutableStateOf(Offset.Zero) }
     var renderZoom by remember { mutableFloatStateOf(1f) }
     var bitmap by remember { mutableStateOf<ImageBitmap?>(null) }
+    // True when this page could not be drawn at all (a damaged page, or the phone out of memory).
+    var failed by remember { mutableStateOf(false) }
 
     val scope = rememberCoroutineScope()
     val pendingTap = remember { arrayOfNulls<Job>(1) }
@@ -128,7 +134,13 @@ fun ZoomablePage(
 
         LaunchedEffect(index, boxWidth, boxHeight, renderZoom) {
             val rendered = pages.render(index, boxWidth, boxHeight, renderZoom)
-            if (rendered != null) bitmap = rendered.asImageBitmap()
+            if (rendered != null) {
+                bitmap = rendered.asImageBitmap()
+                failed = false
+            } else if (bitmap == null && boxWidth > 0 && boxHeight > 0) {
+                // A failed sharper redraw stays quiet, because the page already shows.
+                failed = true
+            }
         }
 
         Box(
@@ -232,6 +244,15 @@ fun ZoomablePage(
                             translationX = offset.x
                             translationY = offset.y
                         },
+                )
+            } else if (failed) {
+                // Say so, instead of a loading circle that would never stop.
+                Text(
+                    text = "This page can't be shown.\nSwipe to go on reading.",
+                    modifier = Modifier.align(Alignment.Center).padding(32.dp),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = if (dark) FolioColors.NightInkSoft else FolioColors.InkSoft,
+                    textAlign = TextAlign.Center,
                 )
             } else {
                 CircularProgressIndicator(

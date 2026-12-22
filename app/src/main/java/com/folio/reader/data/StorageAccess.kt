@@ -8,6 +8,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.Settings
+import android.util.Log
 import java.io.File
 
 /** Permission to read the phone's files, and where those files live. */
@@ -25,19 +26,28 @@ object StorageAccess {
                 PackageManager.PERMISSION_GRANTED
         }
 
-    /** Opens Android's "All files access" switch for Folio. Only meaningful on Android 11 and newer. */
-    fun openAllFilesSettings(context: Context) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+    /**
+     * Opens Android's "All files access" switch for Folio. Only meaningful on Android 11 and newer.
+     * Returns false when this phone would not open either settings screen, so the caller can tell
+     * the reader where to find the switch by hand.
+     */
+    fun openAllFilesSettings(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return false
         val forThisApp = Intent(
             Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
             Uri.parse("package:${context.packageName}"),
         )
-        try {
+        return try {
             context.startActivity(forThisApp)
+            true
         } catch (e: Exception) {
             // Some phones only offer the list of all apps.
-            runCatching {
+            try {
                 context.startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+                true
+            } catch (second: Exception) {
+                Log.w("Folio", "Could not open the all-files settings", second)
+                false
             }
         }
     }
