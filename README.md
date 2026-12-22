@@ -3,6 +3,8 @@
 Leitor de PDF para Android no estilo Kindle.
 
 - Encontra sozinho todos os PDFs do celular e mostra como uma biblioteca.
+- Se um livro não aparecer sozinho, toque em **+** e escolha o arquivo: ele abre e fica salvo na biblioteca junto com os outros.
+- Coleções: crie coleções (por gênero, por tipo, como quiser) e marque em quais cada livro entra. Toque numa coleção para ver só os livros dela.
 - Abre cada livro na página em que você parou.
 - Marcadores: toque na fita para marcar uma página; a lista de marcadores leva você de volta.
 - Modo escuro: a página fica preta com letras brancas. Ao voltar para o modo claro, a página volta ao original.

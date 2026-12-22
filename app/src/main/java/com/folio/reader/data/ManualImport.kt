@@ -1,0 +1,116 @@
+package com.folio.reader.data
+
+import android.content.ContentResolver
+import android.content.Context
+import android.graphics.pdf.PdfRenderer
+import android.net.Uri
+import android.os.Environment
+import android.os.ParcelFileDescriptor
+import android.provider.DocumentsContract
+import android.provider.OpenableColumns
+import java.io.File
+import java.io.FileOutputStream
+
+/**
+ * Adds a PDF the reader picked themselves, for books the automatic search does not find.
+ * A file that already sits on the phone's storage is used where it is; anything else
+ * (a cloud file, for example) is copied into Folio's own storage.
+ */
+object ManualImport {
+
+    private const val IMPORT_FOLDER = "imported"
+
+    /** Where copies of picked PDFs are kept. */
+    fun importedFolder(context: Context): File = File(context.filesDir, IMPORT_FOLDER)
+
+    /**
+     * Returns the PDF to add to the library, or null when the picked file is not a PDF Folio can open.
+     * Reads files, so call it away from the main thread.
+     */
+    fun import(context: Context, uri: Uri): File? {
+        val direct = directFile(context, uri)
+        if (direct != null && isReadablePdf(direct)) return direct
+
+        val copy = copyIntoApp(context, uri) ?: return null
+        if (isReadablePdf(copy)) return copy
+        copy.delete()
+        return null
+    }
+
+    @Suppress("DEPRECATION")
+    private fun directFile(context: Context, uri: Uri): File? {
+        val path: String? = try {
+            when {
+                uri.scheme == ContentResolver.SCHEME_FILE -> uri.path
+                DocumentsContract.isDocumentUri(context, uri) -> DocumentPaths.pathFromDocumentId(
+                    authority = uri.authority,
+                    documentId = DocumentsContract.getDocumentId(uri),
+                    primaryRoot = Environment.getExternalStorageDirectory().absolutePath,
+                )
+                else -> null
+            }
+        } catch (e: Exception) {
+            null
+        }
+        if (path == null) return null
+        val file = File(path)
+        return if (file.isFile && file.canRead()) file else null
+    }
+
+    private fun copyIntoApp(context: Context, uri: Uri): File? {
+        try {
+            val folder = importedFolder(context)
+            folder.mkdirs()
+            val target = freeName(folder, DocumentPaths.safePdfName(displayName(context, uri)))
+            val input = context.contentResolver.openInputStream(uri) ?: return null
+            input.use { source ->
+                FileOutputStream(target).use { source.copyTo(it) }
+            }
+            if (target.length() == 0L) {
+                target.delete()
+                return null
+            }
+            return target
+        } catch (e: Exception) {
+            return null
+        }
+    }
+
+    private fun displayName(context: Context, uri: Uri): String? {
+        val fromProvider: String? = try {
+            context.contentResolver
+                .query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
+        } catch (e: Exception) {
+            null
+        }
+        return fromProvider ?: uri.lastPathSegment
+    }
+
+    /** "Dune.pdf", or "Dune (2).pdf" if that name is taken. */
+    private fun freeName(folder: File, name: String): File {
+        val first = File(folder, name)
+        if (!first.exists()) return first
+        val base = name.substringBeforeLast('.')
+        var number = 2
+        while (true) {
+            val candidate = File(folder, "$base ($number).pdf")
+            if (!candidate.exists()) return candidate
+            number++
+        }
+    }
+
+    private fun isReadablePdf(file: File): Boolean =
+        try {
+            ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { descriptor ->
+                val renderer = PdfRenderer(descriptor)
+                try {
+                    renderer.pageCount > 0
+                } finally {
+                    renderer.close()
+                }
+            }
+        } catch (e: Throwable) {
+            false
+        }
+}

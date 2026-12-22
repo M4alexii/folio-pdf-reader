@@ -104,6 +104,73 @@ class BookStore(private val storage: KeyValueStore) {
         storage.putStringSet(LIBRARY_KEY, paths.toSet())
     }
 
+    // ---- Books the reader added by hand ----
+
+    /** PDFs the reader picked themselves. They stay in the library whatever a scan finds. */
+    fun manualBooks(): List<String> = storage.getStringSet(MANUAL_KEY).sorted()
+
+    fun addManualBook(path: String) {
+        storage.putStringSet(MANUAL_KEY, storage.getStringSet(MANUAL_KEY) + path)
+    }
+
+    fun removeManualBook(path: String) {
+        storage.putStringSet(MANUAL_KEY, storage.getStringSet(MANUAL_KEY) - path)
+    }
+
+    // ---- Collections ----
+
+    /** Collection names, in the order they were created. */
+    fun collections(): List<String> =
+        storage.getString(COLLECTIONS_KEY)?.split("\n")?.filter { it.isNotEmpty() } ?: emptyList()
+
+    /** Returns the tidied name, or null if it is empty or a collection with that name already exists. */
+    fun createCollection(rawName: String): String? {
+        val name = cleanCollectionName(rawName) ?: return null
+        val existing = collections()
+        if (existing.any { it.equals(name, ignoreCase = true) }) return null
+        writeCollections(existing + name)
+        return name
+    }
+
+    /** Renames a collection and keeps its books. Returns the new name, or null if it cannot be used. */
+    fun renameCollection(oldName: String, rawNewName: String): String? {
+        val newName = cleanCollectionName(rawNewName) ?: return null
+        val existing = collections()
+        if (oldName !in existing) return null
+        if (newName == oldName) return oldName
+        if (existing.any { it != oldName && it.equals(newName, ignoreCase = true) }) return null
+        val books = booksIn(oldName)
+        storage.putStringSet(COLLECTION_PREFIX + oldName, emptySet())
+        storage.putStringSet(COLLECTION_PREFIX + newName, books)
+        writeCollections(existing.map { if (it == oldName) newName else it })
+        return newName
+    }
+
+    /** Deletes the collection. The books themselves are untouched. */
+    fun deleteCollection(name: String) {
+        storage.putStringSet(COLLECTION_PREFIX + name, emptySet())
+        writeCollections(collections().filter { it != name })
+    }
+
+    fun booksIn(name: String): Set<String> = storage.getStringSet(COLLECTION_PREFIX + name)
+
+    /** A book can be in several collections. */
+    fun collectionsOf(path: String): List<String> = collections().filter { path in booksIn(it) }
+
+    fun setInCollection(name: String, path: String, member: Boolean) {
+        if (name !in collections()) return
+        val current = booksIn(name)
+        storage.putStringSet(COLLECTION_PREFIX + name, if (member) current + path else current - path)
+    }
+
+    fun removeFromAllCollections(path: String) {
+        for (name in collections()) setInCollection(name, path, false)
+    }
+
+    private fun writeCollections(names: List<String>) {
+        storage.putString(COLLECTIONS_KEY, names.joinToString("\n"))
+    }
+
     private fun write(record: BookRecord) {
         storage.putString(BOOK_PREFIX + record.path, record.encode())
     }
@@ -112,5 +179,15 @@ class BookStore(private val storage: KeyValueStore) {
         const val BOOK_PREFIX = "book:"
         const val DARK_KEY = "dark"
         const val LIBRARY_KEY = "library"
+        const val MANUAL_KEY = "manual"
+        const val COLLECTIONS_KEY = "collections"
+        const val COLLECTION_PREFIX = "collection:"
     }
 }
+
+/** The longest name a collection can have. */
+const val MAX_COLLECTION_NAME = 40
+
+/** Trims a typed collection name and squeezes runs of spaces; null when nothing is left. */
+fun cleanCollectionName(raw: String): String? =
+    raw.replace(Regex("\\s+"), " ").trim().take(MAX_COLLECTION_NAME).trim().ifEmpty { null }
