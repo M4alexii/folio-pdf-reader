@@ -156,6 +156,9 @@ class BookStore(private val storage: KeyValueStore) {
             val books = booksIn(name)
             if (oldPath in books) storage.putStringSet(COLLECTION_PREFIX + name, books - oldPath + newPath)
         }
+        // A book the reader added by hand stays listed under its new place, not as a missing file.
+        val manual = storage.getStringSet(MANUAL_KEY)
+        if (oldPath in manual) storage.putStringSet(MANUAL_KEY, manual - oldPath + newPath)
         forget(oldPath)
         return true
     }

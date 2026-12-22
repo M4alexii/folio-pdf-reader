@@ -1,6 +1,8 @@
 package com.folio.reader.ui
 
+import com.folio.reader.data.ImportResult
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LabelsTest {
@@ -50,5 +52,20 @@ class LabelsTest {
     @Test
     fun libraryLabelShowsPercentThenPage() {
         assertEquals("62% read • Page 212 of 340", libraryProgressLabel(211, 340))
+    }
+
+    @Test
+    fun everyImportFailureHasItsOwnSentence() {
+        val texts = ImportResult.Reason.entries.map { importFailureText(it) }
+
+        assertTrue(texts.all { it.isNotBlank() })
+        assertEquals(texts.size, texts.toSet().size)
+    }
+
+    @Test
+    fun importFailureTextsNameTheProblem() {
+        assertTrue("password" in importFailureText(ImportResult.Reason.PASSWORD_PROTECTED))
+        assertTrue("space" in importFailureText(ImportResult.Reason.NO_SPACE))
+        assertTrue("internet connection" in importFailureText(ImportResult.Reason.COULD_NOT_READ))
     }
 }

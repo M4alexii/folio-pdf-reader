@@ -55,11 +55,20 @@ class PdfScannerTest {
     }
 
     @Test
-    fun skipsTheAndroidFolderOnlyAtTheTopOfARoot() {
-        create("Android/data/private.pdf")
-        create("Books/Android/guide.pdf")
+    fun skipsOtherAppsPrivateFoldersOnlyAtTheTopOfARoot() {
+        create("Android/data/com.example/private.pdf")
+        create("Android/obb/com.example/game.pdf")
+        create("Books/Android/data/guide.pdf")
 
         assertEquals(listOf("guide.pdf"), scannedNames())
+    }
+
+    @Test
+    fun findsDocumentsReceivedByWhatsAppUnderAndroidMedia() {
+        create("Android/media/com.whatsapp/WhatsApp/Media/WhatsApp Documents/received.pdf")
+        create("Android/data/com.whatsapp/files/private.pdf")
+
+        assertEquals(listOf("received.pdf"), scannedNames())
     }
 
     @Test
@@ -90,5 +99,48 @@ class PdfScannerTest {
         assertFalse(PdfScanner.isPdfName("book.pdf.txt"))
         assertFalse(PdfScanner.isPdfName("bookpdf"))
         assertFalse(PdfScanner.isPdfName(""))
+    }
+
+    @Test
+    fun aPdfDirectlyInsideTheTopAndroidFolderIsFound() {
+        create("Android/loose.pdf")
+
+        assertEquals(listOf("loose.pdf"), scannedNames())
+    }
+
+    @Test
+    fun hiddenFoldersInsideAndroidMediaAreStillSkipped() {
+        create("Android/media/com.whatsapp/.Statuses/status.pdf")
+        create("Android/media/com.whatsapp/received.pdf")
+
+        assertEquals(listOf("received.pdf"), scannedNames())
+    }
+
+    @Test
+    fun onlyDataAndObbRightInsideTheTopAndroidFolderAreSkipped() {
+        create("data/own.pdf")
+        create("Android/media/com.example/data/shared.pdf")
+
+        assertEquals(listOf("own.pdf", "shared.pdf"), scannedNames())
+    }
+
+    @Test
+    fun rootsThatCannotBeListedAreUnreadable() {
+        val missing = File(tmp.root, "not-mounted")
+        val plainFile = create("book.pdf")
+
+        assertEquals(
+            listOf(missing, plainFile),
+            PdfScanner.unreadable(listOf(tmp.root, missing, plainFile)),
+        )
+    }
+
+    @Test
+    fun normalFoldersAreNotUnreadable() {
+        create("Books/novel.pdf")
+        val empty = File(tmp.root, "empty")
+        empty.mkdirs()
+
+        assertEquals(emptyList<File>(), PdfScanner.unreadable(listOf(tmp.root, empty)))
     }
 }

@@ -465,4 +465,277 @@ class BookStoreTest {
 
         assertEquals(author, reopened().cachedAuthor(path, "100:5"))
     }
+
+    // ---- The saved format ----
+    //
+    // The keys and values below are what is already stored on readers' phones. Renaming a key or
+    // changing a format still passes every test that writes and reads with the same code, but it
+    // silently erases what people saved: their pages, bookmarks and collections. So these tests
+    // spell everything out as literals. If one of them fails, make the new code read the old form
+    // as well; do not just update the literal.
+
+    @Test
+    fun readsASavedBookRecord() {
+        storage.putString("book:$path", "41|300|1000|5,9")
+
+        assertEquals(BookRecord(path, 41, 300, 1_000L, listOf(5, 9)), store.record(path))
+    }
+
+    @Test
+    fun readsASavedBookRecordWithoutBookmarks() {
+        storage.putString("book:$path", "41|300|1000|")
+
+        assertEquals(BookRecord(path, 41, 300, 1_000L), store.record(path))
+    }
+
+    @Test
+    fun writesABookRecordInTheSavedFormat() {
+        store.saveProgress(path, page = 41, pageCount = 300, now = 1_000L)
+        assertEquals("41|300|1000|", storage.getString("book:$path"))
+
+        store.toggleBookmark(path, 9)
+        store.toggleBookmark(path, 5)
+        assertEquals("41|300|1000|5,9", storage.getString("book:$path"))
+    }
+
+    @Test
+    fun readsTheSavedDarkModeChoice() {
+        storage.putString("dark", "1")
+        assertEquals(true, store.darkMode())
+
+        storage.putString("dark", "0")
+        assertEquals(false, store.darkMode())
+    }
+
+    @Test
+    fun writesTheDarkModeChoiceInTheSavedFormat() {
+        store.setDarkMode(true)
+        assertEquals("1", storage.getString("dark"))
+
+        store.setDarkMode(false)
+        assertEquals("0", storage.getString("dark"))
+    }
+
+    @Test
+    fun readsTheSavedLibrary() {
+        storage.putStringSet("library", setOf("/b/two.pdf", "/a/one.pdf"))
+
+        assertEquals(listOf("/a/one.pdf", "/b/two.pdf"), store.cachedLibrary())
+    }
+
+    @Test
+    fun writesTheLibraryInTheSavedFormat() {
+        store.setCachedLibrary(listOf("/a/one.pdf", "/b/two.pdf"))
+
+        assertEquals(setOf("/a/one.pdf", "/b/two.pdf"), storage.getStringSet("library"))
+    }
+
+    @Test
+    fun readsTheSavedHandAddedBooks() {
+        storage.putStringSet("manual", setOf("/b/two.pdf", "/a/one.pdf"))
+
+        assertEquals(listOf("/a/one.pdf", "/b/two.pdf"), store.manualBooks())
+    }
+
+    @Test
+    fun writesHandAddedBooksInTheSavedFormat() {
+        store.addManualBook("/a/one.pdf")
+        store.addManualBook("/b/two.pdf")
+
+        assertEquals(setOf("/a/one.pdf", "/b/two.pdf"), storage.getStringSet("manual"))
+    }
+
+    @Test
+    fun readsSavedCollectionsAndTheirBooks() {
+        storage.putString("collections", "Work\nSci Fi")
+        storage.putStringSet("collection:Sci Fi", setOf(path))
+
+        assertEquals(listOf("Work", "Sci Fi"), store.collections())
+        assertEquals(setOf(path), store.booksIn("Sci Fi"))
+        assertEquals(listOf("Sci Fi"), store.collectionsOf(path))
+    }
+
+    @Test
+    fun writesCollectionsAndTheirBooksInTheSavedFormat() {
+        createCollections("Work", "Sci Fi")
+        store.setInCollection("Sci Fi", path, true)
+
+        assertEquals("Work\nSci Fi", storage.getString("collections"))
+        assertEquals(setOf(path), storage.getStringSet("collection:Sci Fi"))
+    }
+
+    @Test
+    fun readsTheSavedTimeOfTheLastScan() {
+        storage.putString("lastScan", "1766000000000")
+
+        assertEquals(1_766_000_000_000L, store.lastScan())
+    }
+
+    @Test
+    fun writesTheTimeOfTheLastScanInTheSavedFormat() {
+        store.setLastScan(1_766_000_000_000L)
+
+        assertEquals("1766000000000", storage.getString("lastScan"))
+    }
+
+    @Test
+    fun readsASavedAuthor() {
+        storage.putString("author:$path", "v1:100:5\nFrank Herbert")
+
+        assertEquals("Frank Herbert", store.cachedAuthor(path, "v1:100:5"))
+        assertEquals("v1:100:5", store.cachedStamp(path))
+    }
+
+    @Test
+    fun writesAnAuthorInTheSavedFormat() {
+        store.setCachedAuthor(path, "v1:100:5", "Frank Herbert")
+        assertEquals("v1:100:5\nFrank Herbert", storage.getString("author:$path"))
+
+        store.setCachedAuthor(path, "v1:100:5", null)
+        assertEquals("v1:100:5\n", storage.getString("author:$path"))
+    }
+
+    // ---- Books that were moved or removed ----
+
+    private val movedPath = "/storage/emulated/0/Download/Dune.pdf"
+
+    @Test
+    fun moveBookCarriesThePageBookmarksAndAuthor() {
+        store.saveProgress(path, page = 41, pageCount = 300, now = 1_000L)
+        store.toggleBookmark(path, 7)
+        store.setCachedAuthor(path, "v1:100:5", "Frank Herbert")
+
+        assertTrue(store.moveBook(path, movedPath))
+
+        val after = reopened()
+        assertEquals(BookRecord(movedPath, 41, 300, 1_000L, listOf(7)), after.record(movedPath))
+        assertEquals("Frank Herbert", after.cachedAuthor(movedPath, "v1:100:5"))
+        assertEquals(BookRecord(path), after.record(path))
+        assertNull(after.cachedStamp(path))
+    }
+
+    @Test
+    fun moveBookCarriesEveryCollectionMembership() {
+        createCollections("Work", "Art", "Music")
+        store.setInCollection("Work", path, true)
+        store.setInCollection("Art", path, true)
+        store.setInCollection("Art", "/other.pdf", true)
+
+        assertTrue(store.moveBook(path, movedPath))
+
+        val after = reopened()
+        assertEquals(setOf(movedPath), after.booksIn("Work"))
+        assertEquals(setOf(movedPath, "/other.pdf"), after.booksIn("Art"))
+        assertEquals(emptySet<String>(), after.booksIn("Music"))
+        assertEquals(emptyList<String>(), after.collectionsOf(path))
+    }
+
+    @Test
+    fun moveBookMovesTheCollectionsOfABookNeverOpened() {
+        createCollections("Work")
+        store.setInCollection("Work", path, true)
+
+        assertTrue(store.moveBook(path, movedPath))
+
+        assertEquals(setOf(movedPath), reopened().booksIn("Work"))
+        assertNull(storage.getString("book:$movedPath"))
+    }
+
+    @Test
+    fun moveBookDoesNothingWhenTheNewPlaceHasBeenRead() {
+        store.saveProgress(path, page = 41, pageCount = 300, now = 1_000L)
+        store.saveProgress(movedPath, page = 3, pageCount = 300, now = 2_000L)
+        store.setCachedAuthor(path, "v1:100:5", "Frank Herbert")
+        createCollections("Work")
+        store.setInCollection("Work", path, true)
+
+        assertFalse(store.moveBook(path, movedPath))
+
+        val after = reopened()
+        assertEquals(41, after.record(path).lastPage)
+        assertEquals(3, after.record(movedPath).lastPage)
+        assertEquals("v1:100:5", after.cachedStamp(path))
+        assertNull(after.cachedStamp(movedPath))
+        assertEquals(setOf(path), after.booksIn("Work"))
+    }
+
+    @Test
+    fun moveBookToTheSamePathDoesNothing() {
+        store.saveProgress(path, page = 41, pageCount = 300, now = 1_000L)
+
+        assertFalse(store.moveBook(path, path))
+
+        assertEquals(41, reopened().record(path).lastPage)
+    }
+
+    @Test
+    fun forgetDropsThePageBookmarksAndAuthorOfThatBookOnly() {
+        store.saveProgress(path, page = 41, pageCount = 300, now = 1_000L)
+        store.toggleBookmark(path, 7)
+        store.setCachedAuthor(path, "v1:100:5", "Frank Herbert")
+        store.saveProgress("/other.pdf", page = 2, pageCount = 10, now = 1_000L)
+
+        store.forget(path)
+
+        val after = reopened()
+        assertEquals(BookRecord(path), after.record(path))
+        assertNull(after.cachedAuthor(path, "v1:100:5"))
+        assertNull(after.cachedStamp(path))
+        assertEquals(2, after.record("/other.pdf").lastPage)
+    }
+
+    @Test
+    fun forgetLeavesCollectionsAndHandAddedBooksAlone() {
+        createCollections("Work")
+        store.setInCollection("Work", path, true)
+        store.addManualBook(path)
+
+        store.forget(path)
+
+        assertEquals(setOf(path), reopened().booksIn("Work"))
+        assertEquals(listOf(path), reopened().manualBooks())
+    }
+
+    @Test
+    fun cachedStampIsTheStampSavedWithTheAuthor() {
+        assertNull(store.cachedStamp(path))
+
+        store.setCachedAuthor(path, "v1:100:5", null)
+
+        assertEquals("v1:100:5", reopened().cachedStamp(path))
+    }
+
+    // The stamp is stored with the author, so its form is part of the saved format too.
+    @Test
+    fun fileStampNamesTheVersionLengthAndDate() {
+        assertEquals("v1:100:5", fileStamp(100L, 5L))
+    }
+
+    @Test
+    fun stampLengthReadsTheLengthBack() {
+        val stamp = fileStamp(3_000_000_000L, 1_766_000_000_000L)
+
+        assertEquals(3_000_000_000L, stampLength(stamp))
+    }
+
+    @Test
+    fun stampLengthIsNullForAnythingElse() {
+        val others = listOf(null, "", "100:5", "v2:100:5", "v1:100", "v1:100:5:9", "v1:abc:5")
+
+        for (stamp in others) {
+            assertNull("stamp: $stamp", stampLength(stamp))
+        }
+    }
+
+    @Test
+    fun aCollectionCreatedAgainAfterDeletingItStartsEmpty() {
+        createCollections("Work")
+        store.setInCollection("Work", path, true)
+        store.deleteCollection("Work")
+
+        createCollections("Work")
+
+        assertEquals(listOf("Work"), reopened().collections())
+        assertEquals(emptySet<String>(), reopened().booksIn("Work"))
+    }
 }

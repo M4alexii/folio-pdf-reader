@@ -1,9 +1,11 @@
 package com.folio.reader.pdf
 
 import java.io.File
+import java.io.IOException
 import java.nio.charset.Charset
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -218,6 +220,47 @@ class PdfMetadataTest {
         val name = "a".repeat(79) + "\uD83D\uDE00"
 
         assertEquals("a".repeat(79), authorOf("/Author <FEFF${hex(name)}>"))
+    }
+
+    @Test
+    fun authorOrThrowReadsWhatAuthorReads() {
+        val named = pdf("<< /Author (Jane) >>")
+
+        assertEquals("Jane", PdfMetadata.authorOrThrow(named))
+        assertEquals("Jane", PdfMetadata.author(named))
+        assertNull(PdfMetadata.authorOrThrow(pdf("%PDF-1.4\n%%EOF\n")))
+        assertNull(PdfMetadata.authorOrThrow(pdf("")))
+        assertNull(PdfMetadata.authorOrThrow(pdf("<< /Author (Jane) >> << /Encrypt 5 0 R >>")))
+    }
+
+    @Test
+    fun authorOrThrowThrowsWhereAuthorGivesNothing() {
+        for (file in listOf(File(folder.root, "missing.pdf"), folder.newFolder())) {
+            assertThrows(IOException::class.java) { PdfMetadata.authorOrThrow(file) }
+            assertNull(PdfMetadata.author(file))
+        }
+    }
+
+    @Test
+    fun usesAnXmpCreatorThatEndsWithinEightKilobytes() {
+        val xml = xmp(" ".repeat(8_000) + "<rdf:li>Near Enough</rdf:li>")
+
+        assertEquals("Near Enough", PdfMetadata.author(xmpPdf(xml)))
+    }
+
+    @Test
+    fun doesNotUseAnXmpListItemFartherThanEightKilobytes() {
+        val xml = xmp(" ".repeat(8_200) + "<rdf:li>Too Far</rdf:li>")
+
+        assertNull(PdfMetadata.author(xmpPdf(xml)))
+    }
+
+    @Test(timeout = 10_000)
+    fun thousandsOfCreatorTagsThatNeverCloseAreDealtWithQuickly() {
+        // Nearly 1 MB, so all of it is searched. Looking to the end from every tag would take far longer.
+        val file = pdf("%PDF-1.7\n" + "<dc:creator>".repeat(80_000) + "\n%%EOF\n")
+
+        assertNull(PdfMetadata.author(file))
     }
 
     /** The author read from a small PDF whose information dictionary holds [info]. */

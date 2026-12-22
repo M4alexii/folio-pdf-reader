@@ -20,6 +20,7 @@ object PdfMetadata {
     private const val CREATOR_OPEN = "<dc:creator"
     private const val CREATOR_CLOSE = "</dc:creator>"
     private val LIST_ITEM = Regex("""<rdf:li(?:\s[^>]*)?>([^<]*)</rdf:li>""")
+    private val NUMERIC_ENTITY = Regex("""&#(x[0-9A-Fa-f]{1,6}|[0-9]{1,7});""")
 
     /** The author stored in the PDF, or null when there is none Folio can read. Never throws. */
     fun author(file: File): String? = try {
@@ -188,13 +189,22 @@ object PdfMetadata {
     private fun firstListItem(text: String, open: Int): String? {
         // Only look a short way ahead, so a damaged file full of opening tags cannot keep this busy.
         val block = text.substring(open, minOf(text.length, open + MAX_CREATOR_CHARS))
+        // A very long list of authors may close beyond that distance: its first name still counts.
         val close = block.indexOf(CREATOR_CLOSE)
-        if (close < 0) return null
-        val item = LIST_ITEM.find(block.substring(0, close)) ?: return null
+        val list = if (close < 0) block else block.substring(0, close)
+        val item = LIST_ITEM.find(list) ?: return null
         val bytes = item.groupValues[1].toByteArray(Charsets.ISO_8859_1)
 
-        // &amp; goes last, so that "&amp;lt;" stays the text "&lt;".
-        return String(bytes, Charsets.UTF_8)
+        // Numbered characters such as &#233; first; &amp; goes last, so that "&amp;lt;" stays "&lt;".
+        return NUMERIC_ENTITY.replace(String(bytes, Charsets.UTF_8)) { match ->
+            val digits = match.groupValues[1]
+            val code = if (digits.startsWith("x")) digits.substring(1).toIntOrNull(16) else digits.toIntOrNull()
+            if (code != null && code >= 32 && Character.isValidCodePoint(code)) {
+                String(Character.toChars(code))
+            } else {
+                match.value
+            }
+        }
             .replace("&lt;", "<")
             .replace("&gt;", ">")
             .replace("&quot;", "\"")
