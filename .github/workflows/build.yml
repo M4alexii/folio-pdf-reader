@@ -102,8 +102,9 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      # Two separate runs with a force-stop in between, so the second one proves that the
-      # saved page and bookmark survive the app being closed completely.
+      # Separate runs with a force-stop in between: the second proves that the saved page and
+      # bookmark survive the app being closed completely; the third covers collections and a
+      # book added by hand.
       - name: Read a book on the emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -120,11 +121,14 @@ jobs:
             adb shell am instrument -w -e class com.folio.reader.ReaderFlowTest#step1_readBookmarkAndDarkMode com.folio.reader.test/androidx.test.runner.AndroidJUnitRunner > e2e-step1.log 2>&1 || true
             adb shell am force-stop com.folio.reader
             adb shell am instrument -w -e class com.folio.reader.ReaderFlowTest#step2_resumesAfterRestart com.folio.reader.test/androidx.test.runner.AndroidJUnitRunner > e2e-step2.log 2>&1 || true
+            adb shell am force-stop com.folio.reader
+            adb shell am instrument -w -e class com.folio.reader.ReaderFlowTest#step3_collectionsAndManualBook com.folio.reader.test/androidx.test.runner.AndroidJUnitRunner > e2e-step3.log 2>&1 || true
             adb pull /sdcard/Download/folio-e2e e2e-shots || true
             adb logcat -d > e2e-logcat.log || true
-            cat e2e-step1.log e2e-step2.log
+            cat e2e-step1.log e2e-step2.log e2e-step3.log
             grep -q "OK (1 test)" e2e-step1.log
             grep -q "OK (1 test)" e2e-step2.log
+            grep -q "OK (1 test)" e2e-step3.log
 
       - name: Keep screenshots and logs
         if: always()

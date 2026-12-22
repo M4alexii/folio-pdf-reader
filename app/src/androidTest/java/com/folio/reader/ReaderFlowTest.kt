@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.pdf.PdfDocument
+import android.net.Uri
 import android.os.Environment
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
@@ -17,18 +18,29 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
+import androidx.compose.ui.test.isOn
 import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.isSelectable
+import androidx.compose.ui.test.isSelected
+import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.swipeLeft
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.folio.reader.data.BookStore
+import com.folio.reader.data.ManualImport
+import com.folio.reader.data.PdfScanner
+import com.folio.reader.data.SharedPrefsStore
 import com.folio.reader.data.StorageAccess
 import java.io.File
 import java.io.FileOutputStream
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -37,9 +49,10 @@ import org.junit.runner.RunWith
 /**
  * Reads a real PDF on an emulator, the way a person would.
  *
- * The two tests are one story told in two processes. CI runs them one at a time, in order, and
- * stops the app in between, so [step2_resumesAfterRestart] proves that the page and the bookmark
- * survive a real restart.
+ * CI runs the tests one at a time, in order, and stops the app in between. The first two are one
+ * story told in two processes, so [step2_resumesAfterRestart] proves that the page and the bookmark
+ * survive a real restart. [step3_collectionsAndManualBook] only needs the file access that CI and
+ * step 1 grant, and brings its own books.
  */
 @RunWith(AndroidJUnit4::class)
 class ReaderFlowTest {
@@ -54,6 +67,11 @@ class ReaderFlowTest {
     private val downloads = File(Environment.getExternalStorageDirectory(), "Download")
     private val bookFile = File(downloads, "$BOOK_TITLE.pdf")
     private val screenshots = File(downloads, "folio-e2e")
+
+    /** The scan finds the first of these. The second is in a hidden folder, which the scan skips. */
+    private val shelfFile = File(downloads, "$SHELF_TITLE.pdf")
+    private val hiddenFolder = File(downloads, ".folio-e2e-hidden")
+    private val manualFile = File(hiddenFolder, "$MANUAL_TITLE.pdf")
 
     @Test
     fun step1_readBookmarkAndDarkMode() {
@@ -146,6 +164,81 @@ class ReaderFlowTest {
         if (!bookFile.delete()) Log.w(TAG, "Could not delete $bookFile")
     }
 
+    @Test
+    fun step3_collectionsAndManualBook() {
+        val store = BookStore(
+            SharedPrefsStore(context.getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE)),
+        )
+        step("3.1 create one book to be found and one to be added by hand") {
+            assertTrue("no all-files access: CI or step 1 has to grant it first", StorageAccess.hasAccess(context))
+            removeShelf(store)
+            createBook(shelfFile, pageCount = 2)
+            createBook(manualFile, pageCount = 2)
+        }
+        step("3.2 add the hidden book by hand") {
+            // Otherwise the library would show it anyway, and adding it would prove nothing.
+            val scanned = PdfScanner.scan(StorageAccess.roots(context)).map { it.absolutePath }
+            assertTrue("the scan found $manualFile, which is in a hidden folder", manualFile.absolutePath !in scanned)
+            // Starts where Android's file picker, which a test cannot drive, hands over the file.
+            val added = ManualImport.import(context, Uri.fromFile(manualFile))
+            assertEquals("the file added by hand", manualFile.absolutePath, added?.absolutePath)
+            store.addManualBook(manualFile.absolutePath)
+        }
+
+        val scenario = step("3.3 launch the app") { ActivityScenario.launch(MainActivity::class.java) }
+        scenario.use {
+            step("3.3 the library shows both books") {
+                waitForBooks(shown = listOf(SHELF_TITLE, MANUAL_TITLE))
+                saveScreenshot("7-library-two-books")
+            }
+            step("3.4 create a collection") {
+                compose.onNode(hasText("+ New collection")).performClick()
+                waitForNode(COLLECTION_NAME_FIELD)
+                compose.onNode(COLLECTION_NAME_FIELD).performTextInput(COLLECTION)
+                val create = hasText("Create") and isEnabled()
+                waitForNode(create)
+                compose.onNode(create).performClick()
+                waitForNoNode(COLLECTION_NAME_FIELD)
+                waitForNode(COLLECTION_CHIP)
+            }
+            step("3.5 put the hand-added book in the collection") {
+                val options = hasContentDescription("Options for $MANUAL_TITLE")
+                waitForNode(options)
+                compose.onNode(options).performClick()
+                waitForNode(COLLECTION_ROW)
+                compose.onNode(COLLECTION_ROW).performClick()
+                waitForNode(COLLECTION_ROW and isOn())
+                compose.onNode(hasText("Done")).performClick()
+                waitForNoNode(COLLECTION_ROW)
+            }
+            step("3.6 the collection shows only its own book") {
+                compose.onNode(COLLECTION_CHIP).performClick()
+                waitForNode(COLLECTION_CHIP and isSelected())
+                waitForBooks(shown = listOf(MANUAL_TITLE), hidden = listOf(SHELF_TITLE))
+                saveScreenshot("8-collection-fantasy")
+            }
+            step("3.7 All shows both books again") {
+                compose.onNode(ALL_CHIP).performClick()
+                waitForBooks(shown = listOf(SHELF_TITLE, MANUAL_TITLE))
+            }
+        }
+
+        val reopened = step("3.8 launch the app again") { ActivityScenario.launch(MainActivity::class.java) }
+        reopened.use {
+            step("3.8 the collection is still there with its book") {
+                waitForNode(COLLECTION_CHIP)
+                // See both books first, so that one of them going away means something.
+                compose.onNode(ALL_CHIP).performClick()
+                waitForBooks(shown = listOf(SHELF_TITLE, MANUAL_TITLE))
+                compose.onNode(COLLECTION_CHIP).performClick()
+                waitForBooks(shown = listOf(MANUAL_TITLE), hidden = listOf(SHELF_TITLE))
+                saveScreenshot("9-collection-after-reopen")
+            }
+        }
+
+        removeShelf(store)
+    }
+
     // ---- Steps ----
 
     /** Runs one step. If it fails, the error says which step it was and what was on the screen. */
@@ -171,16 +264,16 @@ class ReaderFlowTest {
         compose.waitForIdle()
     }
 
-    /** Five pages, each with a black box above the middle and nothing but paper in the middle. */
-    private fun createBook() {
-        downloads.mkdirs()
+    /** Each page has a black box above the middle and nothing but paper in the middle. */
+    private fun createBook(file: File = bookFile, pageCount: Int = PAGE_COUNT) {
+        file.parentFile?.mkdirs()
         val black = Paint().apply {
             color = Color.BLACK
             textSize = 18f
         }
         val document = PdfDocument()
         try {
-            for (number in 1..PAGE_COUNT) {
+            for (number in 1..pageCount) {
                 val info = PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, number).create()
                 val page = document.startPage(info)
                 // Kept left of the centre line, so only the box can satisfy the colour checks.
@@ -194,11 +287,20 @@ class ReaderFlowTest {
                 )
                 document.finishPage(page)
             }
-            FileOutputStream(bookFile).use { document.writeTo(it) }
+            FileOutputStream(file).use { document.writeTo(it) }
         } finally {
             document.close()
         }
-        assertTrue("$bookFile was not written", bookFile.length() > 0L)
+        assertTrue("$file was not written", file.length() > 0L)
+    }
+
+    /** Takes away everything step 3 adds: before it, in case an earlier run failed, and after it. */
+    private fun removeShelf(store: BookStore) {
+        store.removeManualBook(manualFile.absolutePath)
+        store.deleteCollection(COLLECTION)
+        for (file in listOf(shelfFile, manualFile, hiddenFolder)) {
+            if (file.exists() && !file.delete()) Log.w(TAG, "Could not delete $file")
+        }
     }
 
     // ---- Waiting ----
@@ -214,6 +316,26 @@ class ReaderFlowTest {
             compose.waitUntil(timeoutMillis) { exists(matcher) }
         } catch (e: ComposeTimeoutException) {
             throw AssertionError("nothing matched (${matcher.description}) within $timeoutMillis ms", e)
+        }
+    }
+
+    private fun waitForNoNode(matcher: SemanticsMatcher) {
+        try {
+            compose.waitUntil(NODE_TIMEOUT) { !exists(matcher) }
+        } catch (e: ComposeTimeoutException) {
+            throw AssertionError("(${matcher.description}) was still there after $NODE_TIMEOUT ms", e)
+        }
+    }
+
+    /** Waits until the library shows every book in [shown] and none of the books in [hidden]. */
+    private fun waitForBooks(shown: List<String>, hidden: List<String> = emptyList()) {
+        try {
+            compose.waitUntil(SCAN_TIMEOUT) {
+                shown.all { exists(hasText(it)) } && hidden.none { exists(hasText(it)) }
+            }
+        } catch (e: ComposeTimeoutException) {
+            val present = (shown + hidden).filter { exists(hasText(it)) }
+            throw AssertionError("expected books $shown and not $hidden, but the library shows $present", e)
         }
     }
 
@@ -315,6 +437,9 @@ class ReaderFlowTest {
     private companion object {
         const val TAG = "ReaderFlowTest"
         const val BOOK_TITLE = "folio-e2e-book"
+        const val SHELF_TITLE = "folio-e2e-shelf"
+        const val MANUAL_TITLE = "folio-e2e-manual"
+        const val COLLECTION = "Fantasy"
 
         const val PAGE_COUNT = 5
         const val PAGE_WIDTH = 595
@@ -331,5 +456,11 @@ class ReaderFlowTest {
 
         val PAGER = hasTestTag("pager")
         val PAGE_INDICATOR = hasTestTag("pageIndicator")
+        val COLLECTION_NAME_FIELD = hasTestTag("collectionName")
+
+        // The collection's name is on its chip and, while a book's options are open, on a row there.
+        val ALL_CHIP = hasText("All") and isSelectable()
+        val COLLECTION_CHIP = hasText(COLLECTION) and isSelectable()
+        val COLLECTION_ROW = hasText(COLLECTION) and isToggleable()
     }
 }

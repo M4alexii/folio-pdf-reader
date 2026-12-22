@@ -187,4 +187,231 @@ class BookStoreTest {
         assertEquals(10, record.pageCount)
         assertEquals(listOf(2), record.bookmarks)
     }
+
+    // ---- Books added by hand ----
+
+    @Test
+    fun manualBooksAreListedSortedAndSurviveReopening() {
+        assertEquals(emptyList<String>(), store.manualBooks())
+
+        store.addManualBook("/b/two.pdf")
+        store.addManualBook("/a/one.pdf")
+
+        assertEquals(listOf("/a/one.pdf", "/b/two.pdf"), reopened().manualBooks())
+    }
+
+    @Test
+    fun addingAManualBookTwiceKeepsOneEntry() {
+        store.addManualBook(path)
+        store.addManualBook(path)
+
+        assertEquals(listOf(path), reopened().manualBooks())
+    }
+
+    @Test
+    fun removeManualBookDropsOnlyThatBook() {
+        store.addManualBook("/a/one.pdf")
+        store.addManualBook("/b/two.pdf")
+
+        store.removeManualBook("/a/one.pdf")
+        store.removeManualBook("/never/added.pdf")
+
+        assertEquals(listOf("/b/two.pdf"), reopened().manualBooks())
+    }
+
+    @Test
+    fun aNewScanDoesNotForgetManualBooks() {
+        store.addManualBook(path)
+
+        store.setCachedLibrary(emptyList())
+
+        assertEquals(listOf(path), reopened().manualBooks())
+    }
+
+    // ---- Collections ----
+
+    private fun createCollections(vararg names: String) {
+        for (name in names) store.createCollection(name)
+    }
+
+    @Test
+    fun collectionsKeepTheOrderTheyWereCreatedIn() {
+        assertEquals(emptyList<String>(), store.collections())
+
+        createCollections("Work", "Art", "Music")
+
+        assertEquals(listOf("Work", "Art", "Music"), reopened().collections())
+    }
+
+    @Test
+    fun createCollectionTidiesTheName() {
+        val name = store.createCollection("  Science \t\n  Fiction  ")
+
+        assertEquals("Science Fiction", name)
+        assertEquals(listOf("Science Fiction"), reopened().collections())
+    }
+
+    @Test
+    fun createCollectionRejectsBlankNames() {
+        assertNull(store.createCollection(""))
+        assertNull(store.createCollection("   \t\n "))
+
+        assertEquals(emptyList<String>(), store.collections())
+    }
+
+    @Test
+    fun createCollectionRejectsANameThatDiffersOnlyInCase() {
+        createCollections("Sci-Fi")
+
+        assertNull(store.createCollection("sci-fi"))
+        assertNull(store.createCollection("  SCI-FI "))
+
+        assertEquals(listOf("Sci-Fi"), store.collections())
+    }
+
+    @Test
+    fun longCollectionNamesAreCut() {
+        val name = store.createCollection("a".repeat(MAX_COLLECTION_NAME + 10))
+
+        assertEquals("a".repeat(MAX_COLLECTION_NAME), name)
+        assertEquals(listOf("a".repeat(MAX_COLLECTION_NAME)), reopened().collections())
+    }
+
+    @Test
+    fun cuttingALongNameLeavesNoSpaceAtTheEnd() {
+        val start = "b".repeat(MAX_COLLECTION_NAME - 1)
+
+        assertEquals(start, store.createCollection("$start tail"))
+    }
+
+    @Test
+    fun aBookCanBeInSeveralCollections() {
+        createCollections("Work", "Art", "Music")
+
+        store.setInCollection("Work", path, true)
+        store.setInCollection("Music", path, true)
+
+        assertEquals(listOf("Work", "Music"), reopened().collectionsOf(path))
+        assertEquals(setOf(path), reopened().booksIn("Work"))
+        assertEquals(emptySet<String>(), reopened().booksIn("Art"))
+    }
+
+    @Test
+    fun setInCollectionFalseTakesOnlyThatBookOut() {
+        createCollections("Work")
+        store.setInCollection("Work", path, true)
+        store.setInCollection("Work", "/other.pdf", true)
+
+        store.setInCollection("Work", path, false)
+
+        assertEquals(setOf("/other.pdf"), reopened().booksIn("Work"))
+    }
+
+    @Test
+    fun setInCollectionOnAnUnknownCollectionDoesNothing() {
+        createCollections("Work")
+
+        store.setInCollection("Nope", path, true)
+        store.setInCollection("work", path, true) // the name has to match exactly
+
+        assertEquals(listOf("Work"), store.collections())
+        assertEquals(emptySet<String>(), store.booksIn("Nope"))
+        assertEquals(emptySet<String>(), store.booksIn("work"))
+        assertEquals(emptyList<String>(), store.collectionsOf(path))
+    }
+
+    @Test
+    fun renameCollectionKeepsItsBooksAndItsPlace() {
+        createCollections("Work", "Art", "Music")
+        store.setInCollection("Art", path, true)
+
+        val renamed = store.renameCollection("Art", "  Paintings ")
+
+        assertEquals("Paintings", renamed)
+        assertEquals(listOf("Work", "Paintings", "Music"), reopened().collections())
+        assertEquals(setOf(path), reopened().booksIn("Paintings"))
+        assertEquals(emptySet<String>(), reopened().booksIn("Art"))
+    }
+
+    @Test
+    fun renameCollectionRefusesUnusableNames() {
+        createCollections("Work", "Art")
+        store.setInCollection("Art", path, true)
+
+        assertNull(store.renameCollection("Nope", "Fresh"))
+        assertNull(store.renameCollection("Art", "   "))
+        assertNull(store.renameCollection("Art", "Work"))
+        assertNull(store.renameCollection("Art", "WORK"))
+
+        assertEquals(listOf("Work", "Art"), store.collections())
+        assertEquals(setOf(path), store.booksIn("Art"))
+    }
+
+    @Test
+    fun renameCollectionAllowsAChangeOfCaseOnly() {
+        createCollections("art")
+        store.setInCollection("art", path, true)
+
+        val renamed = store.renameCollection("art", "Art")
+
+        assertEquals("Art", renamed)
+        assertEquals(listOf("Art"), reopened().collections())
+        assertEquals(setOf(path), reopened().booksIn("Art"))
+    }
+
+    @Test
+    fun renameCollectionToTheSameNameChangesNothing() {
+        createCollections("Art")
+        store.setInCollection("Art", path, true)
+
+        val renamed = store.renameCollection("Art", " Art  ")
+
+        assertEquals("Art", renamed)
+        assertEquals(listOf("Art"), reopened().collections())
+        assertEquals(setOf(path), reopened().booksIn("Art"))
+    }
+
+    @Test
+    fun deleteCollectionLeavesTheBooksThemselvesAlone() {
+        store.saveProgress(path, page = 41, pageCount = 300, now = 1_000L)
+        store.toggleBookmark(path, 7)
+        createCollections("Work", "Art")
+        store.setInCollection("Work", path, true)
+        store.setInCollection("Art", path, true)
+
+        store.deleteCollection("Work")
+
+        val after = reopened()
+        assertEquals(listOf("Art"), after.collections())
+        assertEquals(listOf("Art"), after.collectionsOf(path))
+        assertEquals(emptySet<String>(), after.booksIn("Work"))
+        assertEquals(41, after.record(path).lastPage)
+        assertEquals(listOf(7), after.record(path).bookmarks)
+    }
+
+    @Test
+    fun removeFromAllCollectionsTakesTheBookOutOfEveryOne() {
+        createCollections("Work", "Art")
+        store.setInCollection("Work", path, true)
+        store.setInCollection("Art", path, true)
+        store.setInCollection("Art", "/other.pdf", true)
+
+        store.removeFromAllCollections(path)
+
+        val after = reopened()
+        assertEquals(emptyList<String>(), after.collectionsOf(path))
+        assertEquals(setOf("/other.pdf"), after.booksIn("Art"))
+        assertEquals(listOf("Work", "Art"), after.collections())
+    }
+
+    @Test
+    fun aPathWithOddCharactersCanBeInACollection() {
+        val oddPath = "/storage/emulated/0/My Books/a|b, c: d #1.pdf"
+        createCollections("Odd")
+
+        store.setInCollection("Odd", oddPath, true)
+
+        assertEquals(setOf(oddPath), reopened().booksIn("Odd"))
+        assertEquals(listOf("Odd"), reopened().collectionsOf(oddPath))
+    }
 }

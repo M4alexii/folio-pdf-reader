@@ -1,12 +1,14 @@
 package com.folio.reader.data
 
 import android.content.ContentResolver
+import android.content.ContentUris
 import android.content.Context
 import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import android.os.Environment
 import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
+import android.provider.MediaStore
 import android.provider.OpenableColumns
 import java.io.File
 import java.io.FileOutputStream
@@ -37,16 +39,21 @@ object ManualImport {
         return null
     }
 
+    /** The picked file where it already is on the phone, if Folio can find out where that is. */
     @Suppress("DEPRECATION")
     private fun directFile(context: Context, uri: Uri): File? {
         val path: String? = try {
             when {
                 uri.scheme == ContentResolver.SCHEME_FILE -> uri.path
-                DocumentsContract.isDocumentUri(context, uri) -> DocumentPaths.pathFromDocumentId(
-                    authority = uri.authority,
-                    documentId = DocumentsContract.getDocumentId(uri),
-                    primaryRoot = Environment.getExternalStorageDirectory().absolutePath,
-                )
+                DocumentsContract.isDocumentUri(context, uri) -> {
+                    val authority = uri.authority
+                    val documentId = DocumentsContract.getDocumentId(uri)
+                    DocumentPaths.pathFromDocumentId(
+                        authority = authority,
+                        documentId = documentId,
+                        primaryRoot = Environment.getExternalStorageDirectory().absolutePath,
+                    ) ?: mediaLibraryPath(context, DocumentPaths.mediaStoreId(authority, documentId))
+                }
                 else -> null
             }
         } catch (e: Exception) {
@@ -57,21 +64,39 @@ object ManualImport {
         return if (file.isFile && file.canRead()) file else null
     }
 
+    /**
+     * Android's picker names files in its Downloads and Documents views by a number, not a path.
+     * The phone's media library knows the path for that number. Without this the book would be
+     * copied, and then show up twice: the copy, and the original the automatic search finds.
+     */
+    @Suppress("DEPRECATION")
+    private fun mediaLibraryPath(context: Context, id: Long?): String? {
+        if (id == null) return null
+        val row = ContentUris.withAppendedId(MediaStore.Files.getContentUri("external"), id)
+        return context.contentResolver
+            .query(row, arrayOf(MediaStore.MediaColumns.DATA), null, null, null)
+            ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
+    }
+
     private fun copyIntoApp(context: Context, uri: Uri): File? {
+        var target: File? = null
         try {
             val folder = importedFolder(context)
             folder.mkdirs()
-            val target = freeName(folder, DocumentPaths.safePdfName(displayName(context, uri)))
+            val file = freeName(folder, DocumentPaths.safePdfName(displayName(context, uri)))
             val input = context.contentResolver.openInputStream(uri) ?: return null
+            target = file
             input.use { source ->
-                FileOutputStream(target).use { source.copyTo(it) }
+                FileOutputStream(file).use { source.copyTo(it) }
             }
-            if (target.length() == 0L) {
-                target.delete()
+            if (file.length() == 0L) {
+                file.delete()
                 return null
             }
-            return target
+            return file
         } catch (e: Exception) {
+            // Never leave half a book behind.
+            target?.delete()
             return null
         }
     }

@@ -189,5 +189,9 @@ class BookStore(private val storage: KeyValueStore) {
 const val MAX_COLLECTION_NAME = 40
 
 /** Trims a typed collection name and squeezes runs of spaces; null when nothing is left. */
-fun cleanCollectionName(raw: String): String? =
-    raw.replace(Regex("\\s+"), " ").trim().take(MAX_COLLECTION_NAME).trim().ifEmpty { null }
+fun cleanCollectionName(raw: String): String? {
+    var name = raw.replace(Regex("\\s+"), " ").trim().take(MAX_COLLECTION_NAME)
+    // Never leave half of an emoji at the end of a name that had to be cut.
+    if (name.isNotEmpty() && name.last().isHighSurrogate()) name = name.dropLast(1)
+    return name.trim().ifEmpty { null }
+}
